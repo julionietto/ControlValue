@@ -281,16 +281,14 @@ def render_proventos_historico_view():
                 if 'editing_provento' in st.session_state: del st.session_state['editing_provento']
                 st.rerun()
 
-    # ---- Trigger Popups ----
+    # ---- Trigger Popups (mutuamente exclusivos para evitar colisão de st.dialog) ----
     if st.session_state.get('show_consulta_comparativa'):
         anos_disp = sorted([int(a) for a in proventos_df['ano'].unique()], reverse=True)
         dialog_consulta_comparativa(proventos_df, anos_disp)
-
-    if st.session_state.get('confirming_delete_provento'):
+    elif st.session_state.get('confirming_delete_provento'):
         c_data = st.session_state['confirming_delete_provento']
         dialog_confirmar_exclusao_provento(c_data['ano'], c_data['ticker'])
-
-    if st.session_state.get('editing_provento'):
+    elif st.session_state.get('editing_provento'):
         edit_data = st.session_state['editing_provento']
         if edit_data['ticker'] == '__NOVO__': dialog_adicionar_ativo(edit_data['ano'])
         else: dialog_editar_provento(edit_data['ano'], edit_data['ticker'], proventos_df)
@@ -474,13 +472,14 @@ def render_proventos_historico_view():
     with col_edit:
         available_tickers = sorted(display_df['OriginalTicker'].unique())
         ticker_options = ["✏️ Selecionar Ativo para Editar/Excluir..."] + [f"{format_ticker_for_display(t)}" for t in available_tickers]
-        sel_key = f"sel_edit_ticker_{ano}_{st.session_state.refresh_id}"
+        sel_counter = st.session_state.get('proventos_edit_sel_counter', 0)
+        sel_key = f"sel_edit_ticker_{ano}_{sel_counter}"
         selected_option = st.selectbox("Editar Ativo", ticker_options, label_visibility="collapsed", key=sel_key)
         if selected_option != "✏️ Selecionar Ativo para Editar/Excluir...":
             sel_idx = ticker_options.index(selected_option) - 1
             original_ticker = available_tickers[sel_idx]
             st.session_state.editing_provento = {'ano': ano, 'ticker': original_ticker}
-            st.session_state.refresh_id += 1
+            st.session_state.proventos_edit_sel_counter = sel_counter + 1
             st.rerun()
             
     st.markdown("---")

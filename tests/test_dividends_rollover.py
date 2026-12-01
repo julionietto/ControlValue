@@ -119,3 +119,88 @@ def test_check_and_create_next_year_dashboard_sold_without_proventos_excluded():
         assert len(insert_calls) == 1
         assert insert_calls[0][0][1][1] == 'ITUB4.SA'
         assert insert_calls[0][0][1][2] == 42
+
+
+def test_check_and_create_next_year_dashboard_filters_asset_classes_and_excludes_crypto_etfs():
+    # Garante que a query restringe às classes Ações, Fiis, Stocks, Reits e ETF (excluindo Renda Fixa/Cripto)
+    # e exclui ETFs de Cripto (ex: HASH11.SA)
+    fake_now = datetime(2026, 12, 1, 9, 0, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
+
+    mock_cursor = MagicMock()
+    mock_cursor.fetchone.side_effect = [None]
+    mock_cursor.fetchall.side_effect = [
+        [('BBAS3.SA',), ('HGLG11.SA',), ('O',), ('HASH11.SA',)],
+        [],
+    ]
+
+    mock_connection = MagicMock()
+    mock_connection.__enter__.return_value = mock_connection
+    mock_connection.cursor.return_value = mock_cursor
+
+    with patch("db.dividends.datetime") as mock_dt, \
+         patch("db.dividends.get_db_connection", return_value=mock_connection), \
+         patch("db.dividends.sync_proventos_from_provisionados"), \
+         patch("db.dividends.clear_db_cache"):
+        mock_dt.now.return_value = fake_now
+
+        result = check_and_create_next_year_dashboard(user_id=7)
+        assert result is True
+
+        # Verifica que a query em assets filtra explicitamente por asset_type elegíveis (sem Renda Fixa / Cripto)
+        assets_query = mock_cursor.execute.call_args_list[1][0][0]
+        assert "asset_type IN ('Ações', 'Fiis', 'Stocks', 'Reits', 'ETF')" in assets_query
+        assert "Renda Fixa" not in assets_query
+
+        # Verifica que HASH11.SA (ETF de cripto) foi filtrado fora dos inserts
+        insert_calls = [
+            c for c in mock_cursor.execute.call_args_list
+            if "INSERT INTO proventos" in c[0][0]
+        ]
+        inserted_tickers = sorted([c[0][1][1] for c in insert_calls])
+        assert inserted_tickers == ['BBAS3.SA', 'HGLG11.SA', 'O']
+
+
+def test_proventos_historico_edit_selector_opens_dialog_even_if_refresh_id_changes():
+    from streamlit.testing.v1 import AppTest
+
+    code = """
+import streamlit as st
+import pandas as pd
+from unittest.mock import patch
+from views.proventos_historico import render_proventos_historico_view
+
+st.session_state.setdefault('user_id', 1)
+st.session_state.setdefault('refresh_id', 0)
+st.session_state.setdefault('username', 'julio')
+st.session_state.setdefault('authenticated', True)
+# Simula refresh_id sendo alterado antes da view (cenário que quebrava o selectbox antigo)
+st.session_state.refresh_id += 1
+
+df_prov = pd.DataFrame([
+    {'id': 1, 'ano': 2027, 'mes': 1, 'ticker': 'TESOURO IPCA 2032', 'valor': 0.0, 'user_id': 1},
+    {'id': 2, 'ano': 2027, 'mes': 1, 'ticker': 'BBAS3.SA', 'valor': 0.0, 'user_id': 1},
+    {'id': 3, 'ano': 2026, 'mes': 1, 'ticker': 'BBAS3.SA', 'valor': 100.0, 'user_id': 1},
+])
+df_assets = pd.DataFrame([
+    {'id': 1, 'ticker': 'BBAS3.SA', 'asset_type': 'Ações', 'quantity': 100},
+    {'id': 2, 'ticker': 'TESOURO IPCA 2032', 'asset_type': 'Renda Fixa', 'quantity': 1},
+])
+
+with patch('db.get_last_sync_log', return_value=None), \\
+     patch('db.get_proventos', return_value=df_prov), \\
+     patch('db.get_all_assets', return_value=df_assets):
+    render_proventos_historico_view()
+"""
+    at = AppTest.from_string(code, default_timeout=30)
+    at.run()
+    assert len(at.exception) == 0
+
+    edit_sb = [sb for sb in at.selectbox if sb.key and sb.key.startswith("sel_edit_ticker_")][0]
+    edit_sb.select("TESOURO IPCA 2032").run()
+
+    assert len(at.exception) == 0
+    assert at.session_state["editing_provento"] == {"ano": 2027, "ticker": "TESOURO IPCA 2032"}
+    button_labels = [b.label for b in at.button]
+    assert "💾 Salvar" in button_labels
+    assert "🗑️ Excluir" in button_labels
+    assert "Cancelar" in button_labels

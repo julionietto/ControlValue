@@ -191,12 +191,25 @@ def check_and_create_next_year_dashboard(user_id):
             cursor = conn.cursor()
             cursor.execute("SELECT id FROM proventos WHERE ano = %s AND user_id = %s LIMIT 1", (next_year, user_id))
             if cursor.fetchone() is None:
-                # 1. Ativos em carteira com quantidade > 0
+                # 1. Ativos em carteira com quantidade > 0 apenas das classes elegíveis a proventos:
+                # Ações (inclui ETFs não-cripto), Fiis e Ativos Internacionais (Stocks, Reits).
+                # Exclui Renda Fixa, Fundo CETIP, Cripto e ETFs de Cripto.
+                from db.assets import CRYPTO_ETFS
                 cursor.execute(
-                    "SELECT DISTINCT ticker FROM assets WHERE user_id = %s AND quantity > 0",
+                    """
+                    SELECT DISTINCT ticker
+                    FROM assets
+                    WHERE user_id = %s
+                      AND quantity > 0
+                      AND asset_type IN ('Ações', 'Fiis', 'Stocks', 'Reits', 'ETF')
+                    """,
                     (user_id,)
                 )
-                active_tickers = {row[0].strip().upper() for row in cursor.fetchall() if row[0]}
+                active_tickers = {
+                    row[0].strip().upper()
+                    for row in cursor.fetchall()
+                    if row[0] and row[0].strip().upper() not in CRYPTO_ETFS
+                }
 
                 # 2. Exceção: ativos com quantity <= 0 (ex: vendidos no ano corrente),
                 # mas que possuam provento provisionado com pagamento previsto para o próximo ano
@@ -208,10 +221,15 @@ def check_and_create_next_year_dashboard(user_id):
                     LEFT JOIN asset_history h ON a.id IS NOT NULL AND h.asset_id = a.id AND CAST(h.date AS DATE) <= CAST(p.data_com AS DATE)
                     WHERE p.user_id = %s
                       AND EXTRACT(YEAR FROM CAST(p.data_pagamento AS DATE)) = %s
+                      AND (a.asset_type IS NULL OR a.asset_type IN ('Ações', 'Fiis', 'Stocks', 'Reits', 'ETF'))
                     GROUP BY p.id, p.ticker, a.ticker, p.valor
                     HAVING COALESCE(SUM(h.quantity), 0) > 0 OR (COUNT(h.id) = 0 AND p.valor > 0)
                 """, (user_id, next_year))
-                provisioned_tickers = {row[0].strip().upper() for row in cursor.fetchall() if row[0]}
+                provisioned_tickers = {
+                    row[0].strip().upper()
+                    for row in cursor.fetchall()
+                    if row[0] and row[0].strip().upper() not in CRYPTO_ETFS
+                }
 
                 eligible_tickers = sorted(list(active_tickers | provisioned_tickers))
                 for ticker in eligible_tickers:

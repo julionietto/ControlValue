@@ -109,9 +109,14 @@ try:
     if 'last_pop_ctrl' not in st.session_state:
         st.session_state.last_pop_ctrl = 0
 
-    # Lógica de Carga Inicial Obrigatória (Independente de horário)
-    if st.session_state.authenticated and st.session_state.get('is_first_load', True):
+    # Lógica de Carga Inicial Obrigatória (Independente de horário) - incrementa refresh_id no máximo 1x por sessão
+    if (
+        st.session_state.authenticated
+        and st.session_state.get('is_first_load', True)
+        and not st.session_state.get('first_load_refresh_bumped', False)
+    ):
         st.session_state.refresh_id += 1
+        st.session_state.first_load_refresh_bumped = True
         # is_first_load será desmarcado dentro da view correspondente após a carga completa
 
     # Atualização automática a cada 10 minutos (apenas se algum mercado BR/US estiver aberto)
