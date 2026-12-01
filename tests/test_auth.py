@@ -110,3 +110,22 @@ def test_login_case_insensitive_and_whitespace(mock_db):
     
     assert success is True
     assert status == 'SUCCESS'
+
+
+# 8. Teste de inicialização sob demanda do banco (lazy init_db) quando a tabela users não existe
+def test_verify_user_initializes_db_when_table_missing(mock_db):
+    class FakeUndefinedTable(Exception):
+        pgcode = '42P01'
+
+    mock_db.execute.side_effect = FakeUndefinedTable('relation "users" does not exist')
+
+    with patch('db.connection.init_db') as mock_init_db:
+        success, user_id, username, is_admin, status, extra, theme = auth.verify_user(
+            "admin", "senha123"
+        )
+
+        mock_init_db.assert_called_once()
+        assert success is False
+        assert status == 'DB_INITIALIZED'
+        assert user_id is None
+        assert username is None

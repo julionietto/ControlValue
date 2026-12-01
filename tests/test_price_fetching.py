@@ -110,3 +110,75 @@ def test_get_bcb_history_date_types(monkeypatch):
     assert "dataInicial=15/01/2019" in captured_urls[-1]
     assert not res_ts.empty
 
+
+def test_fetch_current_prices_respects_market_hours_and_first_load(monkeypatch):
+    """Testa que cotações são buscadas na 1a carga após login e congeladas quando o mercado está fechado."""
+    import services as svc
+
+    calls = []
+
+    def fake_batch(tickers_tuple, refresh_id=0):
+        calls.append(tickers_tuple)
+        return {t: 50.0 + len(calls) for t in tickers_tuple}
+
+    monkeypatch.setattr(svc, "_fetch_prices_batch", fake_batch)
+    monkeypatch.setattr(svc, "is_market_open", lambda m='BR': False)
+
+    session_cache = {}
+
+    # 1a carga após login (mesmo com mercado fechado) -> deve buscar
+    res1 = svc.fetch_current_prices(["PETR4.SA", "AAPL"], refresh_id=1, is_first_load=True, respect_market_hours=True, session_cache=session_cache)
+    assert len(calls) == 1
+    assert res1["PETR4.SA"] == 51.0
+
+    # 2a execução com mercado fechado -> NÃO deve refazer busca externa
+    res2 = svc.fetch_current_prices(["PETR4.SA", "AAPL"], refresh_id=2, is_first_load=False, respect_market_hours=True, session_cache=session_cache)
+    assert len(calls) == 1
+    assert res2["PETR4.SA"] == 51.0
+
+    # Se um novo ativo entrar na carteira com mercado fechado -> busca APENAS o ativo novo
+    res3 = svc.fetch_current_prices(["PETR4.SA", "AAPL", "VALE3.SA"], refresh_id=2, is_first_load=False, respect_market_hours=True, session_cache=session_cache)
+    assert len(calls) == 2
+    assert calls[-1] == ("VALE3.SA",)
+    assert res3["VALE3.SA"] == 52.0
+    assert res3["PETR4.SA"] == 51.0
+
+    # Quando o mercado abre (10:00-18:30 BRT) -> deve atualizar normalmente
+    monkeypatch.setattr(svc, "is_market_open", lambda m='BR': True)
+    res4 = svc.fetch_current_prices(["PETR4.SA", "AAPL"], refresh_id=3, is_first_load=False, respect_market_hours=True, session_cache=session_cache)
+    assert len(calls) == 3
+    assert res4["PETR4.SA"] == 53.0
+
+
+def test_fetch_dividend_yields_respects_market_hours_and_first_load(monkeypatch):
+    """Testa que DY é buscado na 1a carga após login e congelado quando o mercado está fechado."""
+    import services as svc
+
+    calls = []
+
+    def fake_dy_batch(tickers_tuple, refresh_id=0):
+        calls.append((tickers_tuple, refresh_id))
+        return {t: 8.5 for t in tickers_tuple}
+
+    monkeypatch.setattr(svc, "_fetch_dy_batch", fake_dy_batch)
+    monkeypatch.setattr(svc, "is_market_open", lambda m='BR': False)
+
+    session_cache = {}
+
+    # 1a carga após login (mercado fechado) -> busca normalmente
+    res1 = svc.fetch_dividend_yields(["BBAS3.SA"], refresh_id=1, is_first_load=True, respect_market_hours=True, session_cache=session_cache)
+    assert len(calls) == 1
+    assert res1["BBAS3.SA"] == 8.5
+
+    # Execução posterior com mercado fechado -> NÃO busca novamente
+    res2 = svc.fetch_dividend_yields(["BBAS3.SA"], refresh_id=2, is_first_load=False, respect_market_hours=True, session_cache=session_cache)
+    assert len(calls) == 1
+    assert res2["BBAS3.SA"] == 8.5
+
+    # Durante o pregão aberto -> consulta respeitando cache de 1h (refresh_id=0)
+    monkeypatch.setattr(svc, "is_market_open", lambda m='BR': True)
+    res3 = svc.fetch_dividend_yields(["BBAS3.SA"], refresh_id=5, is_first_load=False, respect_market_hours=True, session_cache=session_cache)
+    assert len(calls) == 2
+    assert calls[-1] == (("BBAS3.SA",), 0)
+    assert res3["BBAS3.SA"] == 8.5
+

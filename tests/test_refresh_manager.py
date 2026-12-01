@@ -39,19 +39,40 @@ def test_is_market_open_br_business_day_closed_late(mock_datetime):
 
 @patch('utils.refresh_manager.datetime')
 def test_is_market_open_us_business_day_open(mock_datetime):
-    # Simula uma quarta-feira às 14:00 em NY (dia 20/05/2026 - sem feriados)
-    mock_datetime.now.return_value = datetime(2026, 5, 20, 14, 0, 0, tzinfo=ZoneInfo("America/New_York"))
+    # Regra unificada: horário de America/Sao_Paulo entre 10:00 e 18:30 (quarta 20/05/2026 às 14:00 BRT)
+    mock_datetime.now.return_value = datetime(2026, 5, 20, 14, 0, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
     mock_datetime.side_effect = lambda *args, **kw: datetime(*args, **kw)
     
     assert is_market_open('US') is True
 
 @patch('utils.refresh_manager.datetime')
 def test_is_market_open_us_business_day_closed_early(mock_datetime):
-    # Simula uma segunda-feira às 09:00 em NY (dia 25/05/2026)
-    mock_datetime.now.return_value = datetime(2026, 5, 25, 9, 0, 0, tzinfo=ZoneInfo("America/New_York"))
+    # Antes das 10:00 BRT (segunda 25/05/2026 às 09:59 BRT) -> fechado para todos os mercados
+    mock_datetime.now.return_value = datetime(2026, 5, 25, 9, 59, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
     mock_datetime.side_effect = lambda *args, **kw: datetime(*args, **kw)
     
     assert is_market_open('US') is False
+    assert is_market_open('BR') is False
+    assert is_market_open('CRYPTO') is False
+
+@patch('utils.refresh_manager.datetime')
+def test_is_market_open_boundaries_sao_paulo(mock_datetime):
+    # Exatamente às 10:00 BRT -> aberto
+    mock_datetime.now.return_value = datetime(2026, 5, 25, 10, 0, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    mock_datetime.side_effect = lambda *args, **kw: datetime(*args, **kw)
+    assert is_market_open('BR') is True
+    assert is_market_open('US') is True
+
+    # Exatamente às 18:30 BRT -> aberto
+    mock_datetime.now.return_value = datetime(2026, 5, 25, 18, 30, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    assert is_market_open('BR') is True
+    assert is_market_open('US') is True
+
+    # Às 18:31 BRT -> fechado para todos os mercados
+    mock_datetime.now.return_value = datetime(2026, 5, 25, 18, 31, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    assert is_market_open('BR') is False
+    assert is_market_open('US') is False
+    assert is_market_open('CRYPTO') is False
 
 
 def test_get_logical_sync_date_midnight_rollover():

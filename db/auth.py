@@ -38,52 +38,59 @@ def verify_user(login_identifier, password):
         
     clean_identifier = login_identifier.strip()
     
-    with get_db_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            SELECT id, username, password, email, birth_date, failed_attempts, locked_until, theme_preference 
-            FROM users 
-            WHERE LOWER(email) = LOWER(%s) OR LOWER(username) = LOWER(%s)
-            """,
-            (clean_identifier, clean_identifier)
-        )
-        
-        row = cursor.fetchone()
-        if not row:
-            return False, None, None, False, 'NOT_FOUND', None, None
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT id, username, password, email, birth_date, failed_attempts, locked_until, theme_preference 
+                FROM users 
+                WHERE LOWER(email) = LOWER(%s) OR LOWER(username) = LOWER(%s)
+                """,
+                (clean_identifier, clean_identifier)
+            )
             
-        user_id, username, hashed_password, email, birth_date, failed_attempts, locked_until, theme_preference = row
-        
-        if locked_until:
-            sp_tz = ZoneInfo("America/Sao_Paulo")
-            if datetime.now(sp_tz).replace(tzinfo=None) < locked_until:
-                return False, user_id, username, False, 'LOCKED', locked_until, None
-            else:
-                cursor.execute("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = %s", (user_id,))
-                conn.commit()
-                failed_attempts = 0
-                locked_until = None
-        
-        is_valid, needs_rehash = verify_password(password, hashed_password)
-        if is_valid:
-            cursor.execute("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = %s", (user_id,))
-            if needs_rehash:
-                new_hash = hash_password(password)
-                cursor.execute("UPDATE users SET password = %s WHERE id = %s", (new_hash, user_id))
-            conn.commit()
-            is_admin_flag = (username == 'admin' and (not email or email.strip() == "") and (not birth_date or birth_date.strip() == ""))
-            return True, user_id, username, is_admin_flag, 'SUCCESS', None, theme_preference
-        else:
-            new_failed = failed_attempts + 1
-            new_locked_until = None
-            if new_failed >= 3:
+            row = cursor.fetchone()
+            if not row:
+                return False, None, None, False, 'NOT_FOUND', None, None
+                
+            user_id, username, hashed_password, email, birth_date, failed_attempts, locked_until, theme_preference = row
+            
+            if locked_until:
                 sp_tz = ZoneInfo("America/Sao_Paulo")
-                new_locked_until = datetime.now(sp_tz).replace(tzinfo=None) + timedelta(minutes=5)
-                trigger_unblock_thread()
-            cursor.execute("UPDATE users SET failed_attempts = %s, locked_until = %s WHERE id = %s", (new_failed, new_locked_until, user_id))
-            conn.commit()
-            return False, user_id, username, False, 'WRONG_PASS', new_locked_until, None
+                if datetime.now(sp_tz).replace(tzinfo=None) < locked_until:
+                    return False, user_id, username, False, 'LOCKED', locked_until, None
+                else:
+                    cursor.execute("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = %s", (user_id,))
+                    conn.commit()
+                    failed_attempts = 0
+                    locked_until = None
+            
+            is_valid, needs_rehash = verify_password(password, hashed_password)
+            if is_valid:
+                cursor.execute("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = %s", (user_id,))
+                if needs_rehash:
+                    new_hash = hash_password(password)
+                    cursor.execute("UPDATE users SET password = %s WHERE id = %s", (new_hash, user_id))
+                conn.commit()
+                is_admin_flag = (username == 'admin' and (not email or email.strip() == "") and (not birth_date or birth_date.strip() == ""))
+                return True, user_id, username, is_admin_flag, 'SUCCESS', None, theme_preference
+            else:
+                new_failed = failed_attempts + 1
+                new_locked_until = None
+                if new_failed >= 3:
+                    sp_tz = ZoneInfo("America/Sao_Paulo")
+                    new_locked_until = datetime.now(sp_tz).replace(tzinfo=None) + timedelta(minutes=5)
+                    trigger_unblock_thread()
+                cursor.execute("UPDATE users SET failed_attempts = %s, locked_until = %s WHERE id = %s", (new_failed, new_locked_until, user_id))
+                conn.commit()
+                return False, user_id, username, False, 'WRONG_PASS', new_locked_until, None
+    except Exception as e:
+        if getattr(e, 'pgcode', None) == '42P01':
+            from db.connection import init_db
+            init_db()
+            return False, None, None, False, 'DB_INITIALIZED', None, None
+        raise
 
 def get_user_count():
     with get_db_connection() as conn:
@@ -94,16 +101,30 @@ def get_user_count():
 def create_user(username, email, birth_date, password):
     clean_username = username.strip() if username else ""
     clean_email = email.strip().lower() if email else None
-    if clean_username.lower() == 'admin':
-        if get_user_count() > 0:
-            raise ValueError("O nome de usuário 'admin' é reservado.")
-    hashed = hash_password(password)
-    sp_tz = ZoneInfo("America/Sao_Paulo")
-    now_str = datetime.now(sp_tz).strftime('%Y-%m-%d %H:%M:%S')
-    with get_db_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute("INSERT INTO users (username, email, birth_date, password, created_at) VALUES (%s, %s, %s, %s, %s)", (clean_username, clean_email, birth_date, hashed, now_str))
-        conn.commit()
+    try:
+        if clean_username.lower() == 'admin':
+            if get_user_count() > 0:
+                raise ValueError("O nome de usuário 'admin' é reservado.")
+        hashed = hash_password(password)
+        sp_tz = ZoneInfo("America/Sao_Paulo")
+        now_str = datetime.now(sp_tz).strftime('%Y-%m-%d %H:%M:%S')
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("INSERT INTO users (username, email, birth_date, password, created_at) VALUES (%s, %s, %s, %s, %s)", (clean_username, clean_email, birth_date, hashed, now_str))
+            conn.commit()
+    except Exception as e:
+        if getattr(e, 'pgcode', None) == '42P01':
+            from db.connection import init_db
+            init_db()
+            hashed = hash_password(password)
+            sp_tz = ZoneInfo("America/Sao_Paulo")
+            now_str = datetime.now(sp_tz).strftime('%Y-%m-%d %H:%M:%S')
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("INSERT INTO users (username, email, birth_date, password, created_at) VALUES (%s, %s, %s, %s, %s)", (clean_username, clean_email, birth_date, hashed, now_str))
+                conn.commit()
+        else:
+            raise
 
 def get_user_by_email(email):
     if not email:

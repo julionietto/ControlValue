@@ -226,13 +226,31 @@ def _fetch_prices_batch(tickers_tuple, refresh_id=0):
 
     return prices
 
-def fetch_current_prices(tickers, refresh_id=0):
+def fetch_current_prices(tickers, refresh_id=0, is_first_load=False, respect_market_hours=False, session_cache=None):
     """
     Busca os preços atuais para uma lista de tickers usando yfinance em Lote (Batch).
     Retorna um dicionário mapeando o ticker para seu preço atual.
+    Quando respect_market_hours=True:
+    - Na 1a execução após o login (is_first_load=True) ou com pregão aberto (10:00-18:30 America/Sao_Paulo),
+      busca as cotações e atualiza o cache de sessão.
+    - Com o mercado fechado após a 1a carga, reutiliza o cache de sessão sem novas requisições externas
+      (consultando apenas eventuais tickers novos ainda ausentes no cache).
     """
     if not tickers:
         return {}
+
+    if respect_market_hours:
+        cache = session_cache if session_cache is not None else st.session_state.setdefault('_session_prices_cache', {})
+        if not is_first_load and not is_market_open('BR'):
+            missing = [t for t in tickers if t not in cache]
+            if missing:
+                fetched = _fetch_prices_batch(tuple(missing), refresh_id)
+                cache.update(fetched)
+            return dict(cache)
+
+        fetched = _fetch_prices_batch(tuple(tickers), refresh_id)
+        cache.update(fetched)
+        return dict(cache)
     
     # Tupla é hashable permitindo que o Streamlit faça cache de chamadas semelhantes
     return _fetch_prices_batch(tuple(tickers), refresh_id)
@@ -289,13 +307,32 @@ def _fetch_dy_batch(tickers_tuple, refresh_id=0):
 
     return dy_dict
 
-def fetch_dividend_yields(tickers, refresh_id=0):
+def fetch_dividend_yields(tickers, refresh_id=0, is_first_load=False, respect_market_hours=False, session_cache=None):
     """
     Busca o Dividend Yield (%) para uma lista de tickers usando yfinance.
     Retorna um dicionário mapeando o ticker para seu Dividend Yield em percentual (ex: 6.54 para 6.54%).
+    Quando respect_market_hours=True:
+    - Na 1a execução após o login (is_first_load=True) ou com pregão aberto (10:00-18:30 America/Sao_Paulo),
+      busca o DY (com cache de 1h) e atualiza o cache de sessão.
+    - Com o mercado fechado após a 1a carga, reutiliza o cache de sessão sem novas requisições externas
+      (consultando apenas eventuais tickers novos ainda ausentes no cache).
     """
     if not tickers:
         return {}
+
+    if respect_market_hours:
+        cache = session_cache if session_cache is not None else st.session_state.setdefault('_session_dy_cache', {})
+        if not is_first_load and not is_market_open('BR'):
+            missing = [t for t in tickers if t not in cache]
+            if missing:
+                fetched = _fetch_dy_batch(tuple(missing), 0)
+                cache.update(fetched)
+            return dict(cache)
+
+        fetched = _fetch_dy_batch(tuple(tickers), 0)
+        cache.update(fetched)
+        return dict(cache)
+
     return _fetch_dy_batch(tuple(tickers), refresh_id)
 
 @st.cache_data(ttl=300)
@@ -333,11 +370,10 @@ def _fetch_indicators_batch(refresh_id=0):
                 
     return res
 
-@st.cache_data(ttl=300)
 def get_usd_brl_rate(refresh_id=0, is_first_load=False):
     """
     Busca a cotação atual do Dólar em Reais usando o ticker BRL=X.
-    Respeita as regras de mercado BR, exceto na primeira carga após o login.
+    Respeita as regras de mercado (10:00-18:30 America/Sao_Paulo), exceto na primeira carga após o login.
     """
     current_val = st.session_state.get('last_usd_rate', 0.0)
     
@@ -356,12 +392,15 @@ def get_usd_brl_rate(refresh_id=0, is_first_load=False):
         
     return 5.15
 
-@st.cache_data(ttl=300)
 def get_btc_usd_rate(refresh_id=0, is_first_load=False):
     """
     Busca a cotação atual do Bitcoin em Dólar usando o ticker BTC-USD.
+    Respeita as regras de mercado (10:00-18:30 America/Sao_Paulo), exceto na primeira carga após o login.
     """
     current_val = st.session_state.get('last_btc_rate', 0.0)
+
+    if not is_market_open('BR') and not is_first_load and current_val > 0:
+        return current_val
     
     indicators = _fetch_indicators_batch(refresh_id)
     val = indicators.get('BTC', 0.0)
@@ -375,11 +414,10 @@ def get_btc_usd_rate(refresh_id=0, is_first_load=False):
         
     return 79000.0
 
-@st.cache_data(ttl=300)
 def get_ibov(refresh_id=0, is_first_load=False):
     """
     Busca a pontuação atual do IBOVESPA usando o ticker ^BVSP.
-    Respeita as regras de mercado BR, exceto na primeira carga após o login.
+    Respeita as regras de mercado (10:00-18:30 America/Sao_Paulo), exceto na primeira carga após o login.
     """
     current_val = st.session_state.get('last_ibov_points', 0.0)
     

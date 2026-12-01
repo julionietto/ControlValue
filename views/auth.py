@@ -175,10 +175,10 @@ def render_auth_view():
             with col_form:
                 st.markdown('<h1 style="text-align: left; margin-top: 0; margin-bottom: 24px; font-size: 2.25rem; font-weight: 700; color: #ffffff;">🔐 Acesso</h1>', unsafe_allow_html=True)
                 
-                user_count = db.get_user_count()
+                needs_admin_setup = st.session_state.get('needs_admin_setup', False)
                 
-                if user_count == 0:
-                    st.info("Nenhum usuário cadastrado. Crie sua conta de administrador.")
+                if needs_admin_setup:
+                    st.info("Banco de dados inicializado. Crie sua conta de administrador.")
                     with st.form("register_form_admin"):
                         new_user = st.text_input("Usuário", value="admin", disabled=True)
                         new_email = st.text_input("Email", placeholder="seu@email.com")
@@ -193,6 +193,7 @@ def render_auth_view():
                                 db.create_user(new_user, "admin@system", "1900-01-01", new_pass) # Placeholder for first-time admin setup if needed
                                 success, uid, uname, is_admin, status, extra, theme_pref = db.verify_user(new_user, new_pass)
                                 if success:
+                                    st.session_state.needs_admin_setup = False
                                     st.session_state.authenticated = True
                                     st.session_state.user_id = uid
                                     st.session_state.username = uname
@@ -220,7 +221,10 @@ def render_auth_view():
                             st.session_state.theme_preference = theme_pref
                             st.rerun()
                         else:
-                            if status == 'LOCKED':
+                            if status == 'DB_INITIALIZED':
+                                st.session_state.needs_admin_setup = True
+                                st.rerun()
+                            elif status == 'LOCKED':
                                 st.error("Seu acesso está bloqueado por 3 tentativas de login recusadas. Entre em contato com administrador do sistema ou aguarde alguns instantes para tentar o login novamente.")
                             elif status == 'WRONG_PASS':
                                 # Busca o usuário para saber quantas tentativas restam (opcional, mantendo o aviso de erro)
@@ -228,8 +232,8 @@ def render_auth_view():
                             else:
                                 st.error("Usuário não encontrado.")
                 
-            # Link para criar conta se não for admin: posicionado abaixo das colunas para manter o alinhamento do logo com o botão Entrar
-            if user_count > 0:
+            # Link para criar conta se não for setup inicial de admin
+            if not needs_admin_setup:
                 st.markdown('<div style="margin-top: 12px;"></div>', unsafe_allow_html=True)
                 
                 col_btn1, col_btn2 = st.columns(2)

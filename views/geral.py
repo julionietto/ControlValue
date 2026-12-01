@@ -512,18 +512,24 @@ def render_visao_geral_view():
             st.session_state.show_add_asset_dialog = True
             st.rerun()
     else:
-        # Buscar preços atualizados
+        # Buscar preços atualizados apenas para ativos com custódia ativa (quantity > 0)
         # Para Renda Fixa e Fundo CETIP, MVP: usamos o preço médio como valor atual (sem flutuação de mercado via YF)
-        tickers_to_fetch = assets_df[~assets_df['asset_type'].isin(MANUAL_TYPES)]['ticker'].unique().tolist()
+        active_market_assets = assets_df[
+            (~assets_df['asset_type'].isin(MANUAL_TYPES)) &
+            (assets_df['quantity'].abs() > 1e-5)
+        ]
+        tickers_to_fetch = active_market_assets['ticker'].unique().tolist()
         
         # Mapeamento de tickers para busca no Yahoo Finance
         ticker_fetch_map = {}
         tickers_br = []
         tickers_us = []
         tickers_crypto = []
+        dy_tickers = []
+        DY_ELIGIBLE_TYPES = {'Ações', 'Fiis', 'Reits', 'Stocks', 'ETF'}
 
         for t in tickers_to_fetch:
-            asset_r = assets_df[assets_df['ticker'] == t].iloc[0]
+            asset_r = active_market_assets[active_market_assets['ticker'] == t].iloc[0]
             a_type = asset_r['asset_type']
             
             if a_type == 'Cripto':
@@ -531,34 +537,52 @@ def render_visao_geral_view():
                 ticker_fetch_map[t] = yf_t
                 tickers_crypto.append(yf_t)
             elif a_type in ['Stocks', 'Reits']:
-                ticker_fetch_map[t] = t
-                tickers_us.append(t)
-            else: # Ações e Fiis
+                yf_t = t
+                ticker_fetch_map[t] = yf_t
+                tickers_us.append(yf_t)
+            else: # Ações, Fiis, ETF
                 yf_t = t if (t.endswith('.SA') or '.' in t) else f"{t}.SA"
                 ticker_fetch_map[t] = yf_t
                 tickers_br.append(yf_t)
+
+            if a_type in DY_ELIGIBLE_TYPES:
+                dy_tickers.append(yf_t)
     
         # Determina a lista completa de tickers de mercado a serem consultados
         all_tickers = list(set(tickers_br + tickers_us + tickers_crypto))
+        dy_tickers = list(set(dy_tickers))
         m_status = get_market_status()
         is_first_load = st.session_state.get('is_first_load', True)
+        market_open = any(m_status.values())
+        refresh_id = st.session_state.refresh_id
 
-        with st.spinner("Buscando preços atualizados..."):
-            refresh_id = st.session_state.refresh_id
-            
-            # Utiliza a camada de cache nativa st.cache_data(ttl=300) do serviço
-            current_prices = svc.fetch_current_prices(all_tickers, refresh_id)
-            dy_dict = svc.fetch_dividend_yields(all_tickers, refresh_id)
-                
+        def _load_market_data():
+            prices_res = svc.fetch_current_prices(
+                all_tickers,
+                refresh_id,
+                is_first_load=is_first_load,
+                respect_market_hours=True
+            )
+            dy_res = svc.fetch_dividend_yields(
+                dy_tickers,
+                refresh_id,
+                is_first_load=is_first_load,
+                respect_market_hours=True
+            )
             assets_tuple = (tuple(assets_df['ticker'].tolist()), tuple(assets_df['asset_type'].tolist()))
-            sectors_dict = svc.fetch_asset_sectors(assets_tuple, is_first_load)
-            
-            usd_to_brl_rate = svc.get_usd_brl_rate(refresh_id, is_first_load)
-            btc_to_usd_rate = svc.get_btc_usd_rate(refresh_id, is_first_load)
-            ibov_points = svc.get_ibov(refresh_id, is_first_load)
-            
-            # Após a carga inicial de todos os dados e indicadores, desmarca a flag
-            st.session_state.is_first_load = False
+            sectors_res = svc.fetch_asset_sectors(assets_tuple, is_first_load)
+            usd_res = svc.get_usd_brl_rate(refresh_id, is_first_load)
+            btc_res = svc.get_btc_usd_rate(refresh_id, is_first_load)
+            ibov_res = svc.get_ibov(refresh_id, is_first_load)
+            return prices_res, dy_res, sectors_res, usd_res, btc_res, ibov_res
+
+        if is_first_load or market_open:
+            with st.spinner("Buscando preços atualizados..."):
+                current_prices, dy_dict, sectors_dict, usd_to_brl_rate, btc_to_usd_rate, ibov_points = _load_market_data()
+                # Após a carga inicial de todos os dados e indicadores, desmarca a flag
+                st.session_state.is_first_load = False
+        else:
+            current_prices, dy_dict, sectors_dict, usd_to_brl_rate, btc_to_usd_rate, ibov_points = _load_market_data()
             
         # Alerta de Mercados Fechados
         closed_markets = []
