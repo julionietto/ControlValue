@@ -60,7 +60,7 @@ def render_admin_import_precos_view():
         )
 
     if buscar_clicked:
-        with st.spinner("Conectando à VG Research e buscando preços das carteiras..."):
+        with st.spinner("Conectando à VG Research e buscando preços (VG VIP + Dividendos em Dólar)..."):
             ok_scrape, msg_scrape, records = fetch_vg_research_prices()
         if not ok_scrape:
             st.error(f"❌ {msg_scrape}")
@@ -68,7 +68,7 @@ def render_admin_import_precos_view():
             with st.spinner(f"Salvando {len(records)} ativo(s) no banco de dados..."):
                 ok_save, msg_save, total_saved = db.upsert_ativos_precos_batch(records, replace_existing=False)
             if ok_save:
-                st.success(f"✅ {msg_save}")
+                st.success(f"✅ {msg_scrape} {msg_save}")
                 st.session_state.table_key_precos = st.session_state.get('table_key_precos', 0) + 1
                 time.sleep(1.0)
                 st.rerun()
@@ -100,13 +100,17 @@ def render_admin_import_precos_view():
     else:
         display_df['Data Atualização'] = "-"
 
+    def _fmt_price_by_market(row, col_name):
+        val = row.get(col_name, 0.0)
+        mercado = str(row.get('mercado', 'Brasil')).strip().upper()
+        prefix = "US$" if mercado in ('EUA', 'USA', 'US', 'ESTADOS UNIDOS') else "R$"
+        if pd.isna(val):
+            return f"{prefix} 0,00"
+        return f"{prefix} {float(val):,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.')
+
     display_df['Código'] = display_df['codigo']
-    display_df['Preço Teto'] = display_df['preco_teto'].apply(
-        lambda v: f"R$ {float(v):,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.') if pd.notna(v) else "R$ 0,00"
-    )
-    display_df['Preço Justo'] = display_df['preco_justo'].apply(
-        lambda v: f"R$ {float(v):,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.') if pd.notna(v) else "R$ 0,00"
-    )
+    display_df['Preço Teto'] = display_df.apply(lambda r: _fmt_price_by_market(r, 'preco_teto'), axis=1)
+    display_df['Preço Justo'] = display_df.apply(lambda r: _fmt_price_by_market(r, 'preco_justo'), axis=1)
 
     cols_to_show = ['Código', 'Preço Teto', 'Preço Justo', 'Data Atualização']
     final_table = display_df[cols_to_show].reset_index(drop=True)
@@ -135,17 +139,19 @@ def render_admin_import_precos_view():
 
             @st.dialog("Editar Ativo e Preços", dismissible=False)
             def dialog_edit_ativo_preco(item):
-                st.markdown(f"### ✏️ Ativo: `{escape_html(item['codigo'])}`")
+                mercado_item = str(item.get('mercado', 'Brasil')).strip()
+                moeda_lbl = "US$" if mercado_item.upper() in ('EUA', 'USA', 'US', 'ESTADOS UNIDOS') else "R$"
+                st.markdown(f"### ✏️ Ativo: `{escape_html(item['codigo'])}` ({escape_html(mercado_item)})")
 
                 edit_teto = st.number_input(
-                    "Preço Teto",
+                    f"Preço Teto ({moeda_lbl})",
                     value=float(item['preco_teto']) if pd.notna(item['preco_teto']) else 0.0,
                     min_value=0.0,
                     step=0.01,
                     format="%.2f"
                 )
                 edit_justo = st.number_input(
-                    "Preço Justo",
+                    f"Preço Justo ({moeda_lbl})",
                     value=float(item['preco_justo']) if pd.notna(item['preco_justo']) else 0.0,
                     min_value=0.0,
                     step=0.01,

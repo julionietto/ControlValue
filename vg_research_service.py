@@ -10,6 +10,13 @@ from db.ativos_precos import _parse_price_value
 LOGIN_URL = "https://www.vgresearch.com.br/login"
 CARTEIRA_URL = "https://www.vgresearch.com.br/portal-do-cliente/vg-vip/carteira"
 
+VG_PAGES = [
+    ("https://www.vgresearch.com.br/portal-do-cliente/vg-vip/carteira", "Brasil"),
+    ("https://www.vgresearch.com.br/portal-do-cliente/vg-vip/radar", "Brasil"),
+    ("https://www.vgresearch.com.br/portal-do-cliente/dividendos-em-dolar/carteira", "EUA"),
+    ("https://www.vgresearch.com.br/portal-do-cliente/dividendos-em-dolar/radar", "EUA"),
+]
+
 load_dotenv()
 
 
@@ -91,10 +98,15 @@ def _detect_mercado_from_price_text(price_text: str) -> str:
     return "Brasil"
 
 
-def parse_vg_carteira_html(html_content: str) -> list[dict]:
+def parse_vg_carteira_html(html_content: str, default_mercado: str = None) -> list[dict]:
     """
-    Analisa o HTML da página de carteiras da VG Research e extrai Código, Preço Teto e Preço Justo
-    de todas as tabelas que contenham essas colunas.
+    Analisa o HTML de uma página da VG Research (carteira ou radar) e extrai
+    Código, Preço Teto e Preço Justo das tabelas que possuam Preço Teto.
+
+    Regras de negócio:
+    - Ativos sem Preço Teto válido (<= 0) ou tabelas sem coluna 'Preço Teto' são ignorados.
+    - Ativos sem Preço Justo coletado do site utilizam: Preço Justo = round(Preço Teto * 1.20, 2).
+    - Se default_mercado for informado (ex: 'Brasil' ou 'EUA'), é aplicado aos registros extraídos.
 
     Retorna uma lista de dicionários ordenada alfabeticamente por 'codigo'.
     """
@@ -112,12 +124,12 @@ def parse_vg_carteira_html(html_content: str) -> list[dict]:
 
         norm_headers = [_normalize_header(th.get_text(" ", strip=True)) for th in header_cells]
 
-        idx_codigo = next((i for i, h in enumerate(norm_headers) if "codigo" in h or "ticker" in h), None)
-        idx_teto = next((i for i, h in enumerate(norm_headers) if "preco teto" in h or h == "teto"), None)
-        idx_justo = next((i for i, h in enumerate(norm_headers) if "preco justo" in h or h == "justo"), None)
+        idx_codigo = next((i for i, h in enumerate(norm_headers) if h in ("codigo", "ticker") or "codigo" in h), None)
+        idx_teto = next((i for i, h in enumerate(norm_headers) if h in ("preco teto", "teto")), None)
+        idx_justo = next((i for i, h in enumerate(norm_headers) if h in ("preco justo", "justo")), None)
 
-        # Ignora tabelas auxiliares (ex: simuladores) que não tenham coluna de Código e Preço Teto/Justo
-        if idx_codigo is None or (idx_teto is None and idx_justo is None):
+        # Ignora tabelas auxiliares ou tabelas que não possuam coluna 'Código' e 'Preço Teto'
+        if idx_codigo is None or idx_teto is None:
             continue
 
         tbody = table.find("tbody")
@@ -125,19 +137,23 @@ def parse_vg_carteira_html(html_content: str) -> list[dict]:
 
         for tr in rows:
             tds = tr.find_all("td")
-            if not tds or idx_codigo >= len(tds):
+            if not tds or idx_codigo >= len(tds) or idx_teto >= len(tds):
                 continue
 
             codigo = _extract_ticker_from_cell(tds[idx_codigo])
-            if not codigo or len(codigo) < 2:
+            if not codigo or not any(ch.isalnum() for ch in codigo):
                 continue
 
-            raw_teto = tds[idx_teto].get_text(" ", strip=True) if (idx_teto is not None and idx_teto < len(tds)) else ""
-            raw_justo = tds[idx_justo].get_text(" ", strip=True) if (idx_justo is not None and idx_justo < len(tds)) else ""
-
+            raw_teto = tds[idx_teto].get_text(" ", strip=True)
             preco_teto = _parse_price_value(raw_teto)
+
+            # Regra: ativos sem preço teto válido não devem ser coletados
+            if preco_teto <= 0.0:
+                continue
+
+            raw_justo = tds[idx_justo].get_text(" ", strip=True) if (idx_justo is not None and idx_justo < len(tds)) else ""
             preco_justo = _parse_price_value(raw_justo)
-            mercado = _detect_mercado_from_price_text(raw_teto or raw_justo)
+            mercado = default_mercado if default_mercado else _detect_mercado_from_price_text(raw_teto or raw_justo)
 
             if codigo not in extracted:
                 extracted[codigo] = {
@@ -147,9 +163,7 @@ def parse_vg_carteira_html(html_content: str) -> list[dict]:
                     "mercado": mercado,
                 }
             else:
-                # Preserva os valores da primeira tabela (carteira principal), preenchendo apenas campos zerados
-                if extracted[codigo]["preco_teto"] <= 0.0 and preco_teto > 0.0:
-                    extracted[codigo]["preco_teto"] = preco_teto
+                # Preserva os valores da primeira ocorrência (carteira principal), preenchendo apenas campos zerados
                 if extracted[codigo]["preco_justo"] <= 0.0 and preco_justo > 0.0:
                     extracted[codigo]["preco_justo"] = preco_justo
 
@@ -164,7 +178,9 @@ def parse_vg_carteira_html(html_content: str) -> list[dict]:
 def fetch_vg_research_prices(email: str = None, password: str = None) -> tuple[bool, str, list[dict]]:
     """
     Realiza login na plataforma VG Research e extrai os códigos, preços teto e preços justo
-    das tabelas da carteira VG VIP.
+    das páginas configuradas em VG_PAGES:
+    - VG VIP: carteira e radar (Brasil / BRL)
+    - Dividendos em Dólar: carteira e radar (EUA / USD)
 
     Retorna: (sucesso: bool, mensagem: str, registros: list[dict])
     """
@@ -209,17 +225,39 @@ def fetch_vg_research_prices(email: str = None, password: str = None) -> tuple[b
         if login_resp.status_code != 200 or "/login" in str(login_resp.url).lower():
             return False, "Falha ao autenticar na VG Research. Verifique o e-mail e a senha configurados.", []
 
-        # 3. Acessa a página das carteiras VG VIP
-        carteira_resp = session.get(CARTEIRA_URL, allow_redirects=True, timeout=30)
-        if carteira_resp.status_code != 200 or "/login" in str(carteira_resp.url).lower():
-            return False, f"Não foi possível acessar a página da carteira VG VIP (HTTP {carteira_resp.status_code}).", []
+        # 3. Percorre todas as páginas configuradas (VG VIP + Dividendos em Dólar)
+        consolidated = {}
+        pages_ok = 0
 
-        # 4. Faz o parse de todas as tabelas de ativos
-        records = parse_vg_carteira_html(carteira_resp.text)
+        for page_url, default_mercado in VG_PAGES:
+            resp = session.get(page_url, allow_redirects=True, timeout=30)
+            if resp.status_code != 200 or "/login" in str(resp.url).lower():
+                continue
+
+            pages_ok += 1
+            page_records = parse_vg_carteira_html(resp.text, default_mercado=default_mercado)
+            for rec in page_records:
+                codigo = rec["codigo"]
+                if codigo not in consolidated:
+                    consolidated[codigo] = rec
+                else:
+                    if consolidated[codigo]["preco_justo"] <= 0.0 and rec["preco_justo"] > 0.0:
+                        consolidated[codigo]["preco_justo"] = rec["preco_justo"]
+
+        if pages_ok == 0:
+            return False, "Não foi possível acessar as páginas de carteiras/radar da VG Research.", []
+
+        records = sorted(consolidated.values(), key=lambda item: item["codigo"])
         if not records:
-            return False, "Nenhum ativo encontrado nas tabelas da carteira VG Research.", []
+            return False, "Nenhum ativo com Preço Teto válido encontrado nas páginas da VG Research.", []
 
-        return True, f"{len(records)} ativo(s) extraído(s) com sucesso da VG Research.", records
+        br_count = sum(1 for r in records if r["mercado"] == "Brasil")
+        us_count = sum(1 for r in records if r["mercado"] == "EUA")
+        return (
+            True,
+            f"{len(records)} ativo(s) extraído(s) com sucesso da VG Research ({br_count} Brasil / {us_count} EUA).",
+            records,
+        )
 
     except Exception as e:
         return False, f"Erro durante o web scraping da VG Research: {str(e)}", []

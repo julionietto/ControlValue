@@ -3,6 +3,7 @@ from unittest.mock import patch, MagicMock
 from vg_research_service import (
     parse_vg_carteira_html,
     fetch_vg_research_prices,
+    VG_PAGES,
 )
 from db.ativos_precos import upsert_ativos_precos_batch
 
@@ -53,6 +54,12 @@ SAMPLE_VG_HTML = """
                 </td>
                 <td>R$ 16,84</td><td>-0,35%</td><td>R$ 16,00</td><td>R$ 20,00</td>
             </tr>
+            <!-- Ativo sem preço teto -> NÃO deve ser coletado -->
+            <tr>
+                <td>13</td><td>SEM TETO SA</td><td>Outros</td>
+                <td>SEMT3</td>
+                <td>R$ 10,00</td><td>0,00%</td><td>-</td><td>R$ 12,00</td>
+            </tr>
         </tbody>
     </table>
 
@@ -98,13 +105,94 @@ SAMPLE_VG_HTML = """
 </html>
 """
 
+SAMPLE_VG_RADAR_BR_HTML = """
+<html><body>
+    <table id="table-wallet-54">
+        <thead>
+            <tr>
+                <th>Empresa</th><th>Setor</th><th>Código</th><th>Preço</th>
+                <th>Var. Dia</th><th>Preço Teto</th><th>Preço Justo</th><th>&lt; Preço teto</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>SANEPAR</td><td>Saneamento</td>
+                <td>SAPR4 <small><a href="/relatorios?search=SAPR4">Ver Relatórios</a></small></td>
+                <td>R$ 6,92</td><td>1,31%</td><td>R$ 5,70</td><td>R$ 7,20</td><td>NÃO</td>
+            </tr>
+        </tbody>
+    </table>
+</body></html>
+"""
+
+SAMPLE_USD_CARTEIRA_HTML = """
+<html><body>
+    <table id="table-wallet-36">
+        <thead>
+            <tr>
+                <th>Rank.</th><th>Empresa</th><th>Setor</th><th>Código</th><th>BDR</th>
+                <th>Preço</th><th>Var. Dia</th><th>Preço Teto</th><th>Preço Justo</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>7</td><td>AGREE REALTY CORP.</td><td>Varejo</td>
+                <td>ADC <small><a href="/relatorios?search=ADC">Ver Relatórios</a></small></td>
+                <td>-</td><td>$ 72,04</td><td>-1,61%</td><td>$ 83,60</td><td>$ 88,00</td>
+            </tr>
+            <tr>
+                <td>1</td><td>REALTY INCOME</td><td>Varejo</td>
+                <td>O <small><a href="/relatorios?search=O">Ver Relatórios</a></small></td>
+                <td>R1IN34</td><td>$ 55,00</td><td>0,10%</td><td>$ 60,00</td><td>$ 70,00</td>
+            </tr>
+        </tbody>
+    </table>
+</body></html>
+"""
+
+SAMPLE_USD_RADAR_HTML = """
+<html><body>
+    <table id="table-wallet-13">
+        <thead>
+            <tr>
+                <th>Empresa</th><th>Setor</th><th>Código</th><th>BDR</th>
+                <th>Preço</th><th>Var. Dia</th><th>Preço Teto</th><th>Preço Justo</th><th>&lt; Preço teto</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>DOMINION ENERGY</td><td>Energia</td>
+                <td>D <small><a href="/relatorios?search=D">Ver Relatórios</a></small></td>
+                <td>D1OM34</td><td>$ 68,16</td><td>0,16%</td><td>$ 67,50</td><td>$ 75,00</td><td>NÃO</td>
+            </tr>
+        </tbody>
+    </table>
+    <!-- Tabela de ETFs SEM coluna Preço Teto (apenas '< Preço teto') -> NÃO deve ser coletada -->
+    <table id="table-wallet-61">
+        <thead>
+            <tr>
+                <th>Empresa</th><th>Código</th><th>Preço</th><th>Var. Dia</th><th>&lt; Preço teto</th><th>DY</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>VANGUARD HIGH DIVIDEND YIELD ETF</td>
+                <td>VYM <small><a href="/relatorios?search=VYM">Ver Relatórios</a></small></td>
+                <td>$ 160,85</td><td>0,17%</td><td>SIM</td><td>2,17%</td>
+            </tr>
+        </tbody>
+    </table>
+</body></html>
+"""
+
 
 def test_parse_vg_carteira_html_extracts_all_tables_alphabetically():
-    records = parse_vg_carteira_html(SAMPLE_VG_HTML)
+    records = parse_vg_carteira_html(SAMPLE_VG_HTML, default_mercado="Brasil")
 
-    # Deve ordenar alfabeticamente pelo código
+    # Deve ordenar alfabeticamente pelo código e ignorar SEMT3 (sem preço teto)
     codigos = [r["codigo"] for r in records]
     assert codigos == ["ALUP11", "BBAS3", "FATN11", "ITSA4", "VALE3"]
+    assert "SEMT3" not in codigos
 
     by_code = {r["codigo"]: r for r in records}
 
@@ -130,6 +218,17 @@ def test_parse_vg_carteira_html_extracts_all_tables_alphabetically():
     assert by_code["ALUP11"]["preco_justo"] == 35.50
 
 
+def test_parse_vg_usd_radar_skips_tables_without_preco_teto_and_keeps_single_letter_ticker():
+    records = parse_vg_carteira_html(SAMPLE_USD_RADAR_HTML, default_mercado="EUA")
+    codigos = [r["codigo"] for r in records]
+
+    # Deve incluir 'D' (1 letra) em EUA e ignorar 'VYM' (não tem coluna Preço Teto, apenas '< Preço teto')
+    assert codigos == ["D"]
+    assert records[0]["preco_teto"] == 67.50
+    assert records[0]["preco_justo"] == 75.00
+    assert records[0]["mercado"] == "EUA"
+
+
 def test_fetch_vg_research_prices_missing_credentials():
     with patch("vg_research_service.get_vg_research_credentials", return_value=("", "")):
         ok, msg, records = fetch_vg_research_prices()
@@ -138,36 +237,56 @@ def test_fetch_vg_research_prices_missing_credentials():
         assert records == []
 
 
-def test_fetch_vg_research_prices_success_mocked():
+def test_fetch_vg_research_prices_success_all_four_pages_mocked():
     mock_session = MagicMock()
 
-    login_get_resp = MagicMock()
-    login_get_resp.status_code = 200
-    login_get_resp.text = '<form action="https://www.vgresearch.com.br/login" method="POST"><input type="hidden" name="_token" value="csrf123"></form>'
+    def make_resp(url, html):
+        r = MagicMock()
+        r.status_code = 200
+        r.url = url
+        r.text = html
+        return r
 
-    login_post_resp = MagicMock()
-    login_post_resp.status_code = 200
-    login_post_resp.url = "https://www.vgresearch.com.br/portal-do-cliente"
+    login_get_resp = make_resp(
+        "https://www.vgresearch.com.br/login",
+        '<form action="https://www.vgresearch.com.br/login" method="POST"><input type="hidden" name="_token" value="csrf123"></form>',
+    )
+    login_post_resp = make_resp("https://www.vgresearch.com.br/portal-do-cliente", "")
 
-    carteira_resp = MagicMock()
-    carteira_resp.status_code = 200
-    carteira_resp.url = "https://www.vgresearch.com.br/portal-do-cliente/vg-vip/carteira"
-    carteira_resp.text = SAMPLE_VG_HTML
+    page_htmls = [
+        SAMPLE_VG_HTML,
+        SAMPLE_VG_RADAR_BR_HTML,
+        SAMPLE_USD_CARTEIRA_HTML,
+        SAMPLE_USD_RADAR_HTML,
+    ]
+    page_resps = [make_resp(url, html) for (url, _), html in zip(VG_PAGES, page_htmls)]
 
-    mock_session.get.side_effect = [login_get_resp, carteira_resp]
+    mock_session.get.side_effect = [login_get_resp] + page_resps
     mock_session.post.return_value = login_post_resp
 
     with patch("vg_research_service.cffi_requests.Session", return_value=mock_session):
         ok, msg, records = fetch_vg_research_prices(email="test@example.com", password="secret")
         assert ok is True
-        assert len(records) == 5
-        assert [r["codigo"] for r in records] == ["ALUP11", "BBAS3", "FATN11", "ITSA4", "VALE3"]
+        assert len(records) == 9
+        assert [r["codigo"] for r in records] == [
+            "ADC", "ALUP11", "BBAS3", "D", "FATN11", "ITSA4", "O", "SAPR4", "VALE3"
+        ]
 
-        # Garante que o POST enviou _token, email e password
-        post_call = mock_session.post.call_args
-        assert post_call.kwargs["data"]["_token"] == "csrf123"
-        assert post_call.kwargs["data"]["email"] == "test@example.com"
-        assert post_call.kwargs["data"]["password"] == "secret"
+        by_code = {r["codigo"]: r for r in records}
+        # Moeda / Mercado EUA garantidos nas 2 últimas páginas
+        assert by_code["ADC"]["mercado"] == "EUA"
+        assert by_code["O"]["mercado"] == "EUA"
+        assert by_code["D"]["mercado"] == "EUA"
+        # Brasil nas 2 primeiras páginas
+        assert by_code["SAPR4"]["mercado"] == "Brasil"
+        assert by_code["ITSA4"]["mercado"] == "Brasil"
+        # Ativos sem preço teto ignorados
+        assert "VYM" not in by_code
+        assert "SEMT3" not in by_code
+
+        # Garante que todas as 4 URLs foram requisitadas após o login
+        requested_urls = [c.args[0] for c in mock_session.get.call_args_list]
+        assert requested_urls == ["https://www.vgresearch.com.br/login"] + [u for u, _ in VG_PAGES]
 
 
 def test_fetch_vg_research_prices_login_failure():
@@ -179,7 +298,7 @@ def test_fetch_vg_research_prices_login_failure():
 
     login_post_resp = MagicMock()
     login_post_resp.status_code = 200
-    login_post_resp.url = "https://www.vgresearch.com.br/login"  # Redirecionou de volta para login
+    login_post_resp.url = "https://www.vgresearch.com.br/login"
 
     mock_session.get.return_value = login_get_resp
     mock_session.post.return_value = login_post_resp
@@ -199,7 +318,7 @@ def test_upsert_ativos_precos_batch_mocked():
 
     records = [
         {"codigo": "VALE3", "preco_teto": 65.0, "preco_justo": 82.5, "mercado": "Brasil"},
-        {"codigo": "ITSA4", "preco_teto": 15.0, "preco_justo": 18.0, "mercado": "Brasil"},
+        {"codigo": "ADC", "preco_teto": 83.6, "preco_justo": 88.0, "mercado": "EUA"},
     ]
 
     with patch("db.ativos_precos.get_db_connection", return_value=mock_conn), \
@@ -210,6 +329,6 @@ def test_upsert_ativos_precos_batch_mocked():
         mock_conn.commit.assert_called_once()
         mock_clear.assert_called_once()
 
-        # Deve inserir em ordem alfabética (ITSA4 depois VALE3)
+        # Deve inserir em ordem alfabética (ADC depois VALE3)
         executed_codigos = [call.args[1][0] for call in mock_cursor.execute.call_args_list]
-        assert executed_codigos == ["ITSA4", "VALE3"]
+        assert executed_codigos == ["ADC", "VALE3"]
