@@ -117,9 +117,9 @@ def test_parse_vg_carteira_html_extracts_all_tables_alphabetically():
     assert by_code["BBAS3"]["preco_teto"] == 16.00
     assert by_code["BBAS3"]["preco_justo"] == 20.00
 
-    # FII sem coluna Preço Justo -> preco_justo == 0.0
+    # FII sem coluna Preço Justo -> calcula Preço Justo = Preço Teto * 1.20 (arredondado para 2 casas)
     assert by_code["FATN11"]["preco_teto"] == 107.77
-    assert by_code["FATN11"]["preco_justo"] == 0.0
+    assert by_code["FATN11"]["preco_justo"] == round(107.77 * 1.20, 2)
 
     # VALE3 duplicado -> preserva o primeiro valor (65,00)
     assert by_code["VALE3"]["preco_teto"] == 65.00

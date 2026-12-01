@@ -153,6 +153,11 @@ def parse_vg_carteira_html(html_content: str) -> list[dict]:
                 if extracted[codigo]["preco_justo"] <= 0.0 and preco_justo > 0.0:
                     extracted[codigo]["preco_justo"] = preco_justo
 
+    # Regra de negócio: ativos sem Preço Justo coletado do site usam Preço Teto * 1.20
+    for item in extracted.values():
+        if item["preco_justo"] <= 0.0 and item["preco_teto"] > 0.0:
+            item["preco_justo"] = round(item["preco_teto"] * 1.20, 2)
+
     return sorted(extracted.values(), key=lambda item: item["codigo"])
 
 
