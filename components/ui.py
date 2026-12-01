@@ -66,7 +66,7 @@ def render_profile_popover():
                     st.session_state.admin_view = "usuarios"
                     st.session_state.pop_ctrl = st.session_state.get('pop_ctrl', 0) + 1
                     st.rerun()
-                if st.button("Importar Ativos e Preços", use_container_width=True):
+                if st.button("Ativos e Preços", use_container_width=True):
                     st.session_state.admin_view = "importar_ativos_precos"
                     st.session_state.pop_ctrl = st.session_state.get('pop_ctrl', 0) + 1
                     st.rerun()

@@ -168,8 +168,62 @@ def import_ativos_precos_csv(file_content, replace_existing=True):
         return False, f"Erro inesperado durante a importação: {str(e)}", 0
 
 
+def upsert_ativos_precos_batch(records: list[dict], replace_existing: bool = False):
+    """
+    Insere ou atualiza em lote registros na tabela ativos_precos.
+    Cada item deve conter: codigo, preco_teto, preco_justo e opcionalmente mercado.
+    Retorna (sucesso: bool, mensagem: str, total_processados: int).
+    """
+    if not records:
+        return False, "Nenhum registro válido fornecido para gravação.", 0
+
+    try:
+        clean_records = {}
+        for rec in records:
+            codigo = str(rec.get('codigo', '')).strip().upper()
+            if not codigo:
+                continue
+            clean_records[codigo] = {
+                'codigo': codigo,
+                'preco_teto': _parse_price_value(rec.get('preco_teto', 0.0)),
+                'preco_justo': _parse_price_value(rec.get('preco_justo', 0.0)),
+                'mercado': str(rec.get('mercado', 'Brasil')).strip() or 'Brasil',
+            }
+
+        if not clean_records:
+            return False, "Nenhum ativo válido encontrado para gravação.", 0
+
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            if replace_existing:
+                cursor.execute("DELETE FROM ativos_precos;")
+
+            upsert_query = """
+                INSERT INTO ativos_precos (codigo, preco_teto, preco_justo, mercado, updated_at)
+                VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
+                ON CONFLICT (codigo) DO UPDATE
+                SET preco_teto = EXCLUDED.preco_teto,
+                    preco_justo = EXCLUDED.preco_justo,
+                    mercado = EXCLUDED.mercado,
+                    updated_at = CURRENT_TIMESTAMP;
+            """
+            for rec in sorted(clean_records.values(), key=lambda x: x['codigo']):
+                cursor.execute(
+                    upsert_query,
+                    (rec['codigo'], rec['preco_teto'], rec['preco_justo'], rec['mercado'])
+                )
+
+            conn.commit()
+            clear_db_cache()
+
+        total = len(clean_records)
+        return True, f"Base atualizada com sucesso! {total} ativo(s) salvo(s) na tabela.", total
+    except Exception as e:
+        return False, f"Erro ao salvar registros de ativos e preços: {str(e)}", 0
+
+
 def get_all_ativos_precos() -> pd.DataFrame:
-    """Retorna todos os registros da tabela ativos_precos ordenados por mercado e código."""
+    """Retorna todos os registros da tabela ativos_precos ordenados alfabeticamente por código."""
     with get_db_connection() as conn:
         query = """
             SELECT 
@@ -181,7 +235,7 @@ def get_all_ativos_precos() -> pd.DataFrame:
                 created_at, 
                 updated_at 
             FROM ativos_precos 
-            ORDER BY mercado ASC, codigo ASC;
+            ORDER BY codigo ASC;
         """
         return _query_to_df(query, conn)
 

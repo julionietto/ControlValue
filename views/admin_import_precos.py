@@ -2,89 +2,31 @@
 import streamlit as st  # type: ignore
 import pandas as pd
 import time
-from datetime import datetime
-from zoneinfo import ZoneInfo
 import db
 from components.ui import render_top_header
-from utils.formatters import escape_html, format_brl
+from utils.formatters import escape_html
+from vg_research_service import fetch_vg_research_prices
 
 
 def render_admin_import_precos_view():
-    """Tela de Importação e Consulta de Ativos e Preços para o Administrador."""
-    render_top_header("📥 Importar Ativos e Preços", "Upload e consulta de Preço Teto, Preço Justo e Mercado.")
-
-    # 1. Área de Upload do Arquivo CSV
-    with st.expander("📂 Carregar Novo Arquivo CSV do Dispositivo", expanded=True):
-        st.markdown("""
-        Selecione o arquivo CSV contendo os dados de ativos e preços de referência para o sistema.
-        
-        **Estrutura exigida do arquivo (4 colunas):**
-        - **Código:** Código do ativo (ex: `BBAS3`, `PETR4`, `HGLG11`, `AAPL`).
-        - **Preço Teto:** Valor teto sugerido para compra (ex: `35,00` ou `35.00`).
-        - **Preço Justo:** Valor justo estimado do ativo (ex: `42,00` ou `42.00`).
-        - **Mercado:** Identificação do mercado ou categoria (ex: `Brasil`, `EUA`, `Ações`, `FIIs`).
-        
-        *Dica: O sistema aceita delimitador por vírgula (`,`) ou ponto-e-vírgula (`;`), além de formatos com ponto ou vírgula decimal.*
-        """)
-
-        # Modelo para download
-        sample_csv = "Código,Preço Teto,Preço Justo,Mercado\nBBAS3,35.00,42.00,Brasil\nPETR4,38.50,45.00,Brasil\nHGLG11,165.00,175.00,Brasil\nAAPL,180.00,210.00,EUA\n"
-        st.download_button(
-            "📥 Baixar Modelo CSV de Exemplo",
-            data=sample_csv.encode('utf-8-sig'),
-            file_name="modelo_ativos_precos.csv",
-            mime="text/csv",
-            use_container_width=False
-        )
-
-        st.markdown("<div style='margin-top: 10px;'></div>", unsafe_allow_html=True)
-
-        col_up1, col_up2 = st.columns([3, 1], vertical_alignment="bottom")
-        with col_up1:
-            uploaded_file = st.file_uploader(
-                "Selecione o arquivo CSV no seu notebook/dispositivo:",
-                type=["csv"],
-                key="uploader_ativos_precos_file"
-            )
-        with col_up2:
-            replace_opt = st.checkbox("Substituir todos os registros anteriores", value=True)
-
-        if st.button("🚀 Processar e Importar Arquivo", type="primary", use_container_width=True, disabled=(uploaded_file is None)):
-            with st.spinner("Importando registros para a base de dados..."):
-                success, msg, count = db.import_ativos_precos_csv(uploaded_file, replace_existing=replace_opt)
-            if success:
-                st.success(f"✅ {msg}")
-                time.sleep(1.2)
-                st.rerun()
-            else:
-                st.error(f"❌ {msg}")
-
-    st.markdown("<hr style='border-color: #27272a; margin: 20px 0;'>", unsafe_allow_html=True)
-
-    # 2. Exibição dos Registros Importados na Tela
-    st.markdown("### 📋 Registros Importados no Banco de Dados")
+    """Tela de Ativos e Preços para o Administrador (Web Scraping VG Research e manutenção)."""
+    render_top_header("📊 Ativos e Preços", "Consulta, busca automatizada e gestão de Preço Teto e Preço Justo.")
 
     df = db.get_all_ativos_precos()
-
-    if df.empty:
-        st.info("ℹ️ Nenhum ativo e preço importado ainda. Selecione um arquivo CSV acima para realizar a primeira importação.")
-        return
+    if not df.empty:
+        df = df.sort_values(by='codigo', ascending=True).reset_index(drop=True)
 
     # Métricas Resumidas
     total_ativos = len(df)
-    mercados_unicos = sorted(list(df['mercado'].dropna().unique()))
-    qtd_mercados = len(mercados_unicos)
-
-    # Última atualização no fuso de SP
     last_upd_str = "-"
-    if 'updated_at' in df.columns and not df['updated_at'].dropna().empty:
+    if not df.empty and 'updated_at' in df.columns and not df['updated_at'].dropna().empty:
         max_dt = pd.to_datetime(df['updated_at'].max())
         if max_dt.tzinfo is None:
             max_dt = max_dt.tz_localize('UTC')
         max_dt_sp = max_dt.tz_convert('America/Sao_Paulo')
         last_upd_str = max_dt_sp.strftime('%d/%m/%Y às %H:%M')
 
-    col_m1, col_m2, col_m3 = st.columns(3)
+    col_m1, col_m2 = st.columns(2)
     with col_m1:
         st.markdown(f'''
         <div class="metric-card">
@@ -95,61 +37,85 @@ def render_admin_import_precos_view():
     with col_m2:
         st.markdown(f'''
         <div class="metric-card">
-            <div class="metric-title">Mercados Distintos</div>
-            <div class="metric-value">{qtd_mercados}</div>
-        </div>
-        ''', unsafe_allow_html=True)
-    with col_m3:
-        st.markdown(f'''
-        <div class="metric-card">
             <div class="metric-title">Última Atualização</div>
             <div class="metric-value" style="font-size: 1.15rem;">{last_upd_str}</div>
         </div>
         ''', unsafe_allow_html=True)
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("<div style='margin-top: 18px;'></div>", unsafe_allow_html=True)
 
-    # Filtros de visualização
-    col_f1, col_f2 = st.columns([2, 1])
-    with col_f1:
-        search_query = st.text_input("🔍 Filtrar por Código ou Mercado:", placeholder="Ex: PETR4, Brasil, AAPL...").strip().upper()
-    with col_f2:
-        market_options = ["Todos"] + mercados_unicos
-        selected_market = st.selectbox("Mercado:", options=market_options)
+    # Barra superior da tabela: Filtro à esquerda + Botão "Buscar preços" na parte superior direita
+    col_top_left, col_top_right = st.columns([3, 1], vertical_alignment="bottom")
+    with col_top_left:
+        search_query = st.text_input(
+            "🔍 Filtrar por Código:",
+            placeholder="Ex: ITSA4, BBAS3, VALE3, HGLG11..."
+        ).strip().upper()
+    with col_top_right:
+        buscar_clicked = st.button(
+            "Buscar preços",
+            type="primary",
+            use_container_width=True,
+            key="btn_buscar_precos_vg"
+        )
 
-    # Aplicação dos filtros
+    if buscar_clicked:
+        with st.spinner("Conectando à VG Research e buscando preços das carteiras..."):
+            ok_scrape, msg_scrape, records = fetch_vg_research_prices()
+        if not ok_scrape:
+            st.error(f"❌ {msg_scrape}")
+        else:
+            with st.spinner(f"Salvando {len(records)} ativo(s) no banco de dados..."):
+                ok_save, msg_save, total_saved = db.upsert_ativos_precos_batch(records, replace_existing=False)
+            if ok_save:
+                st.success(f"✅ {msg_save}")
+                st.session_state.table_key_precos = st.session_state.get('table_key_precos', 0) + 1
+                time.sleep(1.0)
+                st.rerun()
+            else:
+                st.error(f"❌ {msg_save}")
+
+    if df.empty:
+        st.info("ℹ️ Nenhum ativo cadastrado ainda. Clique em **Buscar preços** no canto superior direito para popular a tabela.")
+        return
+
+    # Aplicação do filtro por código (mantendo ordenação alfabética)
     filtered_df = df.copy()
-    if selected_market != "Todos":
-        filtered_df = filtered_df[filtered_df['mercado'] == selected_market]
     if search_query:
         filtered_df = filtered_df[
-            filtered_df['codigo'].str.upper().str.contains(search_query) | 
-            filtered_df['mercado'].str.upper().str.contains(search_query)
-        ]
+            filtered_df['codigo'].str.upper().str.contains(search_query, na=False)
+        ].reset_index(drop=True)
 
-    # Formatação para apresentação
+    # Formatação para exibição com exatamente as 4 colunas solicitadas
     display_df = filtered_df.copy()
-
-    # Formata datas
     if 'updated_at' in display_df.columns:
         display_df['updated_at_dt'] = pd.to_datetime(display_df['updated_at'])
-        display_df['Atualizado em'] = display_df['updated_at_dt'].apply(
-            lambda d: (d.tz_localize('UTC').tz_convert('America/Sao_Paulo') if d.tzinfo is None else d.tz_convert('America/Sao_Paulo')).strftime('%d/%m/%Y %H:%M') if pd.notna(d) else "-"
+        display_df['Data Atualização'] = display_df['updated_at_dt'].apply(
+            lambda d: (
+                d.tz_localize('UTC').tz_convert('America/Sao_Paulo')
+                if d.tzinfo is None
+                else d.tz_convert('America/Sao_Paulo')
+            ).strftime('%d/%m/%Y %H:%M') if pd.notna(d) else "-"
         )
     else:
-        display_df['Atualizado em'] = "-"
+        display_df['Data Atualização'] = "-"
 
-    # Formata colunas de exibição
     display_df['Código'] = display_df['codigo']
-    display_df['Preço Teto'] = display_df['preco_teto'].apply(lambda v: f"{v:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.'))
-    display_df['Preço Justo'] = display_df['preco_justo'].apply(lambda v: f"{v:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.'))
-    display_df['Mercado'] = display_df['mercado']
+    display_df['Preço Teto'] = display_df['preco_teto'].apply(
+        lambda v: f"R$ {float(v):,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.') if pd.notna(v) else "R$ 0,00"
+    )
+    display_df['Preço Justo'] = display_df['preco_justo'].apply(
+        lambda v: f"R$ {float(v):,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.') if pd.notna(v) else "R$ 0,00"
+    )
 
-    cols_to_show = ['Código', 'Preço Teto', 'Preço Justo', 'Mercado', 'Atualizado em']
+    cols_to_show = ['Código', 'Preço Teto', 'Preço Justo', 'Data Atualização']
     final_table = display_df[cols_to_show].reset_index(drop=True)
 
-    st.caption(f"Exibindo **{len(final_table)}** de **{total_ativos}** ativos cadastrados. 💡 *Clique em uma linha para editar Preço Teto e Preço Justo.*")
-    
+    st.caption(
+        f"Exibindo **{len(final_table)}** de **{total_ativos}** ativos (ordem alfabética). "
+        "💡 *Clique em uma linha para editar Preço Teto e Preço Justo.*"
+    )
+
     table_key_str = f"ativos_precos_table_{st.session_state.get('table_key_precos', 0)}"
     st.dataframe(
         final_table,
@@ -160,7 +126,7 @@ def render_admin_import_precos_view():
         key=table_key_str
     )
 
-    # Verificação de seleção para abrir o diálogo de edição
+    # Edição inline via diálogo ao clicar em uma linha
     table_state = st.session_state.get(table_key_str)
     if table_state and table_state.selection.rows and not st.session_state.get('trigger_confirm_update_precos', False):
         row_idx = table_state.selection.rows[0]
@@ -170,7 +136,6 @@ def render_admin_import_precos_view():
             @st.dialog("Editar Ativo e Preços", dismissible=False)
             def dialog_edit_ativo_preco(item):
                 st.markdown(f"### ✏️ Ativo: `{escape_html(item['codigo'])}`")
-                st.write(f"**Mercado:** {escape_html(item['mercado'])}")
 
                 edit_teto = st.number_input(
                     "Preço Teto",
@@ -203,7 +168,7 @@ def render_admin_import_precos_view():
 
             dialog_edit_ativo_preco(item_row)
 
-    # 3. Funcionalidade: Atualizar Preços de Ativos (Botão Vermelho com Confirmação)
+    # Funcionalidade: Atualizar Preços de Ativos dos Usuários (Botão Vermelho com Confirmação)
     st.markdown("<hr style='border-color: #27272a; margin: 30px 0 20px 0;'>", unsafe_allow_html=True)
     st.markdown("### ⚡ Atualizar Preços de Ativos dos Usuários")
     st.markdown("""
@@ -212,7 +177,6 @@ def render_admin_import_precos_view():
     Para ativos com **Mercado = EUA**, a moeda de referência será definida como **USD** ($), e para **Mercado = Brasil**, como **BRL** (R$).
     """)
 
-    # Estilização CSS do Botão com Preenchimento Vermelho
     st.markdown("""
     <style>
     div.st-key-btn_atualizar_precos_ativos button {

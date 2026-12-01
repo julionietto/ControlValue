@@ -10,6 +10,31 @@ from db.ativos_precos import (
 import db
 
 
+@pytest.fixture(scope="module", autouse=True)
+def preserve_ativos_precos_table():
+    """Preserva e restaura os registros reais de ativos_precos antes e depois dos testes de integração."""
+    db.init_db()
+    with db.get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT codigo, preco_teto, preco_justo, mercado, created_at, updated_at FROM ativos_precos;")
+        snapshot = cursor.fetchall()
+    yield
+    with db.get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM ativos_precos;")
+        for row in snapshot:
+            cursor.execute(
+                """
+                INSERT INTO ativos_precos (codigo, preco_teto, preco_justo, mercado, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s);
+                """,
+                row
+            )
+        conn.commit()
+    from db.connection import clear_db_cache
+    clear_db_cache()
+
+
 def test_normalize_col_name():
     assert _normalize_col_name("Código") == "codigo"
     assert _normalize_col_name("Preço Teto") == "preco teto"

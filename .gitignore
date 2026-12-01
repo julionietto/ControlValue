@@ -39,6 +39,7 @@ wheels/
 
 # Secrets/Logs
 .env
+vg_credentials.json
 *.log
 
 # IDEs

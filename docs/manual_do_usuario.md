@@ -61,7 +61,7 @@ Ao fazer o login, você será direcionado para a **Visão Geral** da sua carteir
     Essas otimizações, que agora processam as informações de forma ainda mais rápida e inteligente (inclusive em paralelo para vários ativos), garantem que métricas importantes como o **Dividend Yield (DY)** e os **proventos a receber (provisionados)**, por exemplo, sejam calculadas usando as informações mais consistentes e relevantes disponíveis, proporcionando uma visão mais fiel da rentabilidade dos seus ativos. **Adicionalmente, a rotina de sincronização diária de dados foi aprimorada para ser ainda mais robusta, assegurando que as atualizações de proventos e registro de patrimônio sejam sempre atribuídas ao dia correto, mesmo em caso de pequenos atrasos no processamento em segundo plano.** O sistema também foi aprimorado para garantir que os resultados de suas operações com opções sejam calculados de forma ainda mais precisa e retrospectiva.
     **Para suas análises históricas, o ControlValue também foi aprimorado para buscar dados como taxas de câmbio e índices de mercado por períodos ainda mais longos e de forma mais robusta.** Isso garante que, independentemente de quando você começou a investir, suas comparações de rentabilidade e projeções estarão sempre completas e confiáveis. Dessa forma, você sempre terá a informação mais consistente e confiável disponível para a sua carteira, mesmo que não seja do dia exato.
     *   **Atualização de Preços de Referência e Moeda dos Ativos:** Para garantir que você tenha acesso a informações consistentes e alinhadas com as referências de mercado, o **Preço Teto**, o **Preço Justo** e a **Moeda** (Real ou Dólar) de alguns dos seus ativos podem ser periodicamente revisados e atualizados automaticamente pelo sistema. Essa otimização visa proporcionar uma análise mais precisa dos seus investimentos, especialmente para ativos internacionais, mantendo a moeda correta (BRL ou USD) e os valores de referência sempre atualizados.
-        *   **Ajuste Manual de Preços de Referência (Novidade!):** Além da atualização automática, agora você tem a flexibilidade de **ajustar manualmente o Preço Teto e o Preço Justo** para qualquer ativo em uma tela dedicada de gerenciamento de preços de referência. Ao visualizar a tabela de ativos cadastrados nessa tela, você notará uma dica informando que pode **clicar em qualquer linha da tabela para editar** os valores. Ao clicar, uma pequena janela aparecerá, permitindo que você insira os novos valores para o Preço Teto e o Preço Justo. Após a alteração, basta salvar para que o sistema utilize seus novos valores como referência para suas análises. Essa funcionalidade oferece um controle ainda maior sobre as métricas que guiam suas decisões de investimento.
+        *   **Ajuste Manual de Preços de Referência (Novidade!):** Além da atualização automática, agora você tem a flexibilidade de **ajustar manualmente o Preço Teto e o Preço Justo** para qualquer ativo na seção **'Ativos e Preços'** (acessível pelo menu do seu perfil). Esta seção, que antes permitia apenas importação via arquivo, agora conta com uma nova ferramenta para **buscar automaticamente os Preços Teto e Preço Justo** de uma fonte externa confiável, além de permitir o gerenciamento dos registros existentes. Ao visualizar a tabela de ativos cadastrados nessa tela, você notará uma dica informando que pode **clicar em qualquer linha da tabela para editar** os valores. Ao clicar, uma pequena janela aparecerá, permitindo que você insira os novos valores para o Preço Teto e o Preço Justo. Após a alteração, basta salvar para que o sistema utilize seus novos valores como referência para suas análises. Essa funcionalidade oferece um controle ainda maior sobre as métricas que guiam suas decisões de investimento.
     *   **Alertas de Cotação:** Se, por alguma razão (como instabilidade temporária na internet ou no serviço de cotações), o ControlValue não conseguir buscar um preço de mercado válido para um ou mais dos seus investimentos (exceto para tipos de ativo que não possuem cotação de mercado, como a Renda Fixa), **você verá um aviso claro na tela**. Este alerta informará quais ativos estão com a cotação temporariamente indisponível, garantindo que você esteja ciente de que o saldo e a rentabilidade da sua carteira podem estar desatualizados até que a cotação seja restabelecida. Esta verificação aprimorada para preços inválidos ajuda a manter sua visão geral do patrimônio e as comparações de mercado sempre o mais transparentes e relevantes possível.
 *   **Menu de Navegação:** Localizado na barra superior ou lateral, ele permite alternar entre as diferentes visões do sistema.
 
@@ -84,6 +84,32 @@ Essas e outras ferramentas de análise estão acessíveis no **menu do seu perfi
 3. Faça o upload do arquivo CSV correspondente para registrar todo o histórico de rendimentos da sua carteira.
 
 **Importação Mais Flexível de Valores:** O ControlValue agora aceita uma variedade maior de formatos para valores monetários nas suas planilhas (CSV), como "R$ 1.250,50", "1.250,50", "38,50" ou simplesmente números. Isso torna a importação de ativos e proventos (e também de opções, se você as importa) ainda mais simples e com menos chance de erros de formatação.
+
+### 📊 Gerenciando Preços de Referência (Tela 'Ativos e Preços')
+
+Esta seção, acessível para administradores, permite que você gerencie e atualize os preços de referência (como Preço Teto e Preço Justo) utilizados em diversas análises da sua carteira.
+
+**Como Acessar:**
+1. Clique no **menu do seu perfil** (o ícone com seu nome ou foto no canto superior direito da tela).
+2. Selecione a opção **"Ativos e Preços"**.
+
+**O que você encontrará nesta tela?**
+
+*   **Busca Automática de Preços (Novidade e Melhoria!):**
+    *   Esta é a principal nova funcionalidade desta tela. Em vez de importar manualmente um arquivo CSV, agora você pode clicar no botão **"Buscar preços"** localizado na parte superior direita da tela.
+    *   Ao clicar, o sistema se conectará a uma fonte externa confiável e **buscará automaticamente os Preços Teto e Preços Justo** mais atualizados para uma vasta gama de ativos.
+    *   O sistema irá adicionar novos ativos que encontrar ou atualizar os valores dos ativos já existentes em sua base de dados, mantendo suas análises sempre em dia com as referências de mercado. Um aviso será exibido com a quantidade de ativos processados.
+    *   **Importante:** Esta nova funcionalidade **substitui a necessidade de carregar arquivos CSV** para a atualização dos Preços Teto e Preço Justo dos ativos de referência.
+
+*   **Visualização e Edição de Registros:**
+    *   Abaixo do botão de busca, você verá uma tabela intitulada **"Registros Importados no Banco de Dados"**. Ela exibe todos os ativos cadastrados no sistema com seus respectivos Preços Teto e Preços Justo, além da **"Data Atualização"** (quando o registro foi atualizado pela última vez).
+    *   **Filtrar por Código:** Use a caixa de texto **"🔍 Filtrar por Código"** para encontrar rapidamente um ativo específico digitando seu código (ex: ITSA4, BBAS3, VALE3, HGLG11).
+    *   **Edição Direta (Clique na Linha):** Para ajustar manualmente o Preço Teto ou Preço Justo de um ativo, basta **clicar em qualquer linha da tabela**. Uma pequena janela se abrirá, permitindo que você insira os novos valores e salve a alteração.
+
+*   **Atualização de Preços de Ativos dos Usuários:**
+    *   Na parte inferior da tela, você encontrará o botão **"⚡ Atualizar Preços de Ativos dos Usuários"**.
+    *   Esta função é crucial para garantir que as suas informações de patrimônio, Preço Teto, Preço Justo e a moeda de referência (BRL ou USD) estejam sempre corretas em toda a sua carteira, com base nos dados mais recentes do sistema.
+    *   Para ativos com mercado "EUA", a moeda de referência será definida como USD ($), e para mercado "Brasil", como BRL (R$).
 
 ---
 
