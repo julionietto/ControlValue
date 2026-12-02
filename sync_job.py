@@ -1,10 +1,15 @@
+import calendar
 import os
 import sys
 import time
+import traceback
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import db
 import services as svc
+
+
+ALERT_EMAIL_VG_PRECOS = "julionietto@gmail.com"
 
 
 def get_logical_sync_date(dt_sp: datetime) -> str:
@@ -15,6 +20,72 @@ def get_logical_sync_date(dt_sp: datetime) -> str:
     a execução ainda pertence ao ciclo do dia anterior, evitando bloquear o job da noite seguinte.
     """
     return (dt_sp - timedelta(hours=6)).strftime('%Y-%m-%d')
+
+
+def is_last_day_of_month(dt_sp: datetime) -> bool:
+    """
+    Verifica se a data lógica do ciclo (fuso America/Sao_Paulo, com tolerância de 6h após meia-noite)
+    corresponde ao último dia do mês (28, 29 em bissexto, 30 ou 31).
+    """
+    logical_dt = dt_sp - timedelta(hours=6)
+    last_day = calendar.monthrange(logical_dt.year, logical_dt.month)[1]
+    return logical_dt.day == last_day
+
+
+def run_monthly_ativos_precos_sync(now_sp: datetime, force: bool = False) -> tuple[bool, str]:
+    """
+    Rotina mensal automática executada no último dia de cada mês:
+    1. Executa o web scraping da VG Research (equivalente ao botão 'Buscar preços').
+    2. Atualiza a tabela ativos_precos no banco de dados.
+    3. Propaga Preço Teto, Preço Justo e moeda para todos os usuários (equivalente ao botão 'Atualizar Preços de Ativos').
+    Em caso de qualquer falha, envia um e-mail detalhado para ALERT_EMAIL_VG_PRECOS.
+    """
+    if not force and not is_last_day_of_month(now_sp):
+        return True, "SKIPPED"
+
+    print("\nIniciando rotina mensal automática de Ativos e Preços (último dia do mês)...")
+
+    def _notify_error(stage: str, detail: str):
+        print(f"  [ERRO] {stage}: {detail}")
+        try:
+            sent, mail_msg = svc.send_vg_precos_error_email(stage, detail, to_email=ALERT_EMAIL_VG_PRECOS)
+            if sent:
+                print(f"  [EMAIL] Relatório de erro enviado para {ALERT_EMAIL_VG_PRECOS}.")
+            else:
+                print(f"  [AVISO] Não foi possível enviar e-mail de alerta: {mail_msg}")
+        except Exception as mail_exc:
+            print(f"  [AVISO] Exceção ao enviar e-mail de alerta: {mail_exc}")
+
+    try:
+        from vg_research_service import fetch_vg_research_prices
+
+        # 1. Buscar Preços (VG Research)
+        ok_scrape, msg_scrape, records = fetch_vg_research_prices()
+        if not ok_scrape:
+            _notify_error("Buscar Preços (Web Scraping VG Research)", msg_scrape)
+            return False, msg_scrape
+        print(f"  [OK] {msg_scrape}")
+
+        # 2. Salvar na tabela ativos_precos
+        ok_save, msg_save, total_saved = db.upsert_ativos_precos_batch(records, replace_existing=False)
+        if not ok_save:
+            _notify_error("Gravação na tabela ativos_precos", msg_save)
+            return False, msg_save
+        print(f"  [OK] {msg_save}")
+
+        # 3. Atualizar Preços de Ativos de todos os usuários
+        ok_upd, msg_upd, total_upd, users_upd = db.update_user_assets_from_ativos_precos()
+        if not ok_upd:
+            _notify_error("Atualizar Preços de Ativos dos Usuários", msg_upd)
+            return False, msg_upd
+        print(f"  [OK] {msg_upd}")
+
+        return True, msg_upd
+
+    except Exception as exc:
+        tb_str = traceback.format_exc()
+        _notify_error("Exceção Inesperada na Rotina Mensal Ativos e Preços", f"{exc}\n\n{tb_str}")
+        return False, str(exc)
 
 
 def run_sync():
@@ -235,6 +306,10 @@ def run_sync():
             print(f"Crescimento patrimonial verificado: {rollover_count} usuários com novo recorde ou virada anual.")
         except Exception as e:
             print(f"Aviso na sincronização de crescimento patrimonial: {e}")
+
+        # --- ROTINA MENSAL (Último dia do mês): Buscar Preços VG Research + Atualizar Ativos de Todos os Usuários ---
+        force_vg_precos = ("--force-vg-precos" in sys.argv)
+        run_monthly_ativos_precos_sync(now, force=force_vg_precos)
 
         elapsed = time.time() - start_time
         print(f"\n✅ Rotina de sincronização concluída com sucesso em {elapsed:.2f}s.")

@@ -854,6 +854,38 @@ def send_exception_report_email(exception_details):
     success, msg = _send_smtp_email(target_email, "Exception capturada no App ControlValue", html)
     return success
 
+
+def send_vg_precos_error_email(error_stage, error_details, to_email="julionietto@gmail.com"):
+    """Envia um e-mail de alerta com o relato do erro ocorrido na rotina mensal automática de Ativos e Preços."""
+    import html as html_lib
+    from datetime import datetime
+
+    now_sp = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y às %H:%M:%S (BRT)")
+    safe_stage = html_lib.escape(str(error_stage or "Rotina Mensal Ativos e Preços"))
+    safe_details = html_lib.escape(str(error_details or "Erro não detalhado."))
+
+    html_body = f"""
+    <html>
+      <body style="font-family: Arial, sans-serif; color: #333; background-color: #f9f9f9; padding: 20px;">
+        <div style="max-width: 750px; margin: 0 auto; padding: 20px; border: 2px solid #dc2626; border-radius: 10px; background-color: #ffffff;">
+            <h2 style="color: #dc2626; text-align: center;">🚨 Erro na Rotina Automática de Ativos e Preços</h2>
+            <p>Ocorreu uma falha durante a execução agendada de fim de mês no <b>ControlValue</b> (<code>sync_job.py</code>).</p>
+            <p><b>Data/Hora:</b> {now_sp}</p>
+            <p><b>Etapa da Falha:</b> {safe_stage}</p>
+            <hr style="border: 0; border-top: 1px solid #eee;">
+            <p><b>Relato do Erro:</b></p>
+            <pre style="background-color: #1e1e1e; color: #f8fafc; padding: 15px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; font-size: 13px;">{safe_details}</pre>
+            <p style="font-size: 12px; color: #666; margin-top: 16px;">
+                A atualização global das carteiras dos usuários foi protegida e não foi concluída devido a esta falha.
+                Você pode reexecutar manualmente pelo menu <b>Admin &gt; Ativos e Preços</b>.
+            </p>
+        </div>
+      </body>
+    </html>
+    """
+    subject = f"🚨 Erro na Rotina Mensal Ativos e Preços ({safe_stage}) - ControlValue"
+    return _send_smtp_email(to_email, subject, html_body)
+
 def fetch_investidor10_proventos(tickers_with_types, max_workers=5):
     """
     Busca dados de proventos provisionados via scraping do Investidor10 de forma concorrente (multithread).

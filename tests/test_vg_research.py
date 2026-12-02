@@ -332,3 +332,122 @@ def test_upsert_ativos_precos_batch_mocked():
         # Deve inserir em ordem alfabética (ADC depois VALE3)
         executed_codigos = [call.args[1][0] for call in mock_cursor.execute.call_args_list]
         assert executed_codigos == ["ADC", "VALE3"]
+
+
+def test_is_last_day_of_month_all_calendar_cases():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sync_job import is_last_day_of_month
+
+    sp = ZoneInfo("America/Sao_Paulo")
+
+    # Mês de 30 dias (novembro)
+    assert is_last_day_of_month(datetime(2026, 11, 29, 18, 23, tzinfo=sp)) is False
+    assert is_last_day_of_month(datetime(2026, 11, 30, 18, 23, tzinfo=sp)) is True
+
+    # Mês de 31 dias (dezembro)
+    assert is_last_day_of_month(datetime(2026, 12, 30, 18, 23, tzinfo=sp)) is False
+    assert is_last_day_of_month(datetime(2026, 12, 31, 18, 23, tzinfo=sp)) is True
+
+    # Fevereiro normal (2026 = 28 dias) e bissexto (2028 = 29 dias)
+    assert is_last_day_of_month(datetime(2026, 2, 27, 18, 23, tzinfo=sp)) is False
+    assert is_last_day_of_month(datetime(2026, 2, 28, 18, 23, tzinfo=sp)) is True
+    assert is_last_day_of_month(datetime(2028, 2, 28, 18, 23, tzinfo=sp)) is False
+    assert is_last_day_of_month(datetime(2028, 2, 29, 18, 23, tzinfo=sp)) is True
+
+    # Atraso do GitHub Actions após meia-noite (00:20 do dia 01/01 pertence ao ciclo de 31/12)
+    assert is_last_day_of_month(datetime(2027, 1, 1, 0, 20, tzinfo=sp)) is True
+    # Após 06:00 do dia 01/01 já pertence ao ciclo do dia 01/01
+    assert is_last_day_of_month(datetime(2027, 1, 1, 6, 5, tzinfo=sp)) is False
+
+
+def test_run_monthly_ativos_precos_sync_skips_when_not_last_day():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sync_job import run_monthly_ativos_precos_sync
+
+    sp = ZoneInfo("America/Sao_Paulo")
+    mid_month = datetime(2026, 12, 15, 18, 23, tzinfo=sp)
+
+    with patch("vg_research_service.fetch_vg_research_prices") as mock_scrape, \
+         patch("sync_job.svc.send_vg_precos_error_email") as mock_mail:
+        ok, msg = run_monthly_ativos_precos_sync(mid_month)
+        assert ok is True
+        assert msg == "SKIPPED"
+        mock_scrape.assert_not_called()
+        mock_mail.assert_not_called()
+
+
+def test_run_monthly_ativos_precos_sync_full_success_on_last_day():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sync_job import run_monthly_ativos_precos_sync
+
+    sp = ZoneInfo("America/Sao_Paulo")
+    last_day = datetime(2026, 12, 31, 18, 23, tzinfo=sp)
+    sample_records = [{"codigo": "ITSA4", "preco_teto": 15.0, "preco_justo": 18.0, "mercado": "Brasil"}]
+
+    with patch("vg_research_service.fetch_vg_research_prices", return_value=(True, "1 ativo extraído", sample_records)) as mock_scrape, \
+         patch("sync_job.db.upsert_ativos_precos_batch", return_value=(True, "1 salvo", 1)) as mock_save, \
+         patch("sync_job.db.update_user_assets_from_ativos_precos", return_value=(True, "3 ativos atualizados", 3, 2)) as mock_upd, \
+         patch("sync_job.svc.send_vg_precos_error_email") as mock_mail:
+        ok, msg = run_monthly_ativos_precos_sync(last_day)
+        assert ok is True
+        assert "3 ativos atualizados" in msg
+        mock_scrape.assert_called_once()
+        mock_save.assert_called_once_with(sample_records, replace_existing=False)
+        mock_upd.assert_called_once()
+        mock_mail.assert_not_called()
+
+
+def test_run_monthly_ativos_precos_sync_sends_email_on_scrape_error():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sync_job import run_monthly_ativos_precos_sync
+
+    sp = ZoneInfo("America/Sao_Paulo")
+    last_day = datetime(2026, 12, 31, 18, 23, tzinfo=sp)
+
+    with patch("vg_research_service.fetch_vg_research_prices", return_value=(False, "Falha HTTP 500 na VG Research", [])), \
+         patch("sync_job.db.upsert_ativos_precos_batch") as mock_save, \
+         patch("sync_job.db.update_user_assets_from_ativos_precos") as mock_upd, \
+         patch("sync_job.svc.send_vg_precos_error_email", return_value=(True, "ok")) as mock_mail:
+        ok, msg = run_monthly_ativos_precos_sync(last_day)
+        assert ok is False
+        assert "HTTP 500" in msg
+        mock_save.assert_not_called()
+        mock_upd.assert_not_called()
+        mock_mail.assert_called_once()
+        assert mock_mail.call_args.kwargs["to_email"] == "julionietto@gmail.com"
+        assert "HTTP 500" in mock_mail.call_args.args[1]
+
+
+def test_run_monthly_ativos_precos_sync_sends_email_on_unexpected_exception():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sync_job import run_monthly_ativos_precos_sync
+
+    sp = ZoneInfo("America/Sao_Paulo")
+    last_day = datetime(2026, 12, 31, 18, 23, tzinfo=sp)
+
+    with patch("vg_research_service.fetch_vg_research_prices", side_effect=RuntimeError("Timeout inesperado")), \
+         patch("sync_job.svc.send_vg_precos_error_email", return_value=(True, "ok")) as mock_mail:
+        ok, msg = run_monthly_ativos_precos_sync(last_day)
+        assert ok is False
+        assert "Timeout inesperado" in msg
+        mock_mail.assert_called_once()
+        assert mock_mail.call_args.kwargs["to_email"] == "julionietto@gmail.com"
+        assert "Timeout inesperado" in mock_mail.call_args.args[1]
+
+
+def test_send_vg_precos_error_email_formats_and_targets_julio():
+    import services as svc
+
+    with patch("services._send_smtp_email", return_value=(True, "E-mail enviado")) as mock_smtp:
+        ok, msg = svc.send_vg_precos_error_email("Buscar Preços", "Erro <critico> de conexão")
+        assert ok is True
+        mock_smtp.assert_called_once()
+        to_addr, subject, html_body = mock_smtp.call_args.args
+        assert to_addr == "julionietto@gmail.com"
+        assert "Ativos e Preços" in subject
+        assert "Erro &lt;critico&gt; de conexão" in html_body

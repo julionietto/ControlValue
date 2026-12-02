@@ -30,7 +30,11 @@ jobs:
 
     - name: Executar Sincronizador
       env:
-        # A variável de ambiente DATABASE_URL deve ser configurada nos Secrets do repositório
+        # As variáveis abaixo devem estar configuradas nos Secrets do repositório (Settings > Secrets > Actions)
         DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        VG_RESEARCH_EMAIL: ${{ secrets.VG_RESEARCH_EMAIL }}
+        VG_RESEARCH_PASSWORD: ${{ secrets.VG_RESEARCH_PASSWORD }}
+        SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
+        SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
       run: |
         python sync_job.py
