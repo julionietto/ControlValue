@@ -182,3 +182,21 @@ def test_fetch_dividend_yields_respects_market_hours_and_first_load(monkeypatch)
     assert calls[-1] == (("BBAS3.SA",), 0)
     assert res3["BBAS3.SA"] == 8.5
 
+
+def test_fetch_single_sector_cple3_and_yfinance_fallback(monkeypatch):
+    """Testa classificação de CPLE3 (com e sem .SA) como Elétricas e fallback via yfinance.Ticker.info."""
+    import services as svc
+
+    # CPLE3 e CPLE3.SA devem ser classificados como Elétricas imediatamente pelo override
+    assert svc._fetch_single_sector("CPLE3.SA", "Ações") == "Elétricas"
+    assert svc._fetch_single_sector("CPLE3", "Ações") == "Elétricas"
+    assert svc._fetch_single_sector("AXIA3.SA", "Ações") == "Elétricas"
+
+    # Ativo fora do override (ex: Stock americana) deve usar yfinance.Ticker.info
+    class MockSectorTicker:
+        def __init__(self, t):
+            self.info = {"sector": "Utilities", "industry": "Utilities - Regulated Electric"}
+
+    monkeypatch.setattr("yfinance.Ticker", MockSectorTicker)
+    assert svc._fetch_single_sector("DUK", "Stocks") == "Elétricas"
+

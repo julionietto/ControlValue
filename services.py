@@ -473,18 +473,18 @@ FII_TICKER_OVERRIDE = {
 }
 
 STOCK_TICKER_OVERRIDE = {
-    'PETR4.SA': 'Óleo e Gás', 'PETR3.SA': 'Óleo e Gás', 'PRIO3.SA': 'Óleo e Gás', 'RRRP3.SA': 'Óleo e Gás', 'RECV3.SA': 'Óleo e Gás', 'ENAT3.SA': 'Óleo e Gás',
-    'VALE3.SA': 'Materiais Básicos', 'CSNA3.SA': 'Materiais Básicos', 'USIM5.SA': 'Materiais Básicos', 'GGBR4.SA': 'Materiais Básicos', 'GOAU4.SA': 'Materiais Básicos', 'SUZB3.SA': 'Materiais Básicos', 'KLBN11.SA': 'Materiais Básicos', 'CBAV3.SA': 'Materiais Básicos',
-    'ITUB4.SA': 'Serviços Financeiros', 'ITUB3.SA': 'Serviços Financeiros', 'BBDC4.SA': 'Serviços Financeiros', 'BBDC3.SA': 'Serviços Financeiros', 'BBAS3.SA': 'Serviços Financeiros', 'SANB11.SA': 'Serviços Financeiros', 'BPAC11.SA': 'Serviços Financeiros', 'B3SA3.SA': 'Serviços Financeiros', 'CXSE3.SA': 'Seguros', 'BBSE3.SA': 'Seguros', 'PSSA3.SA': 'Seguros', 'IRBR3.SA': 'Seguros',
-    'WEGE3.SA': 'Industrial', 'EMBR3.SA': 'Industrial', 'TUPY3.SA': 'Industrial', 'POMO4.SA': 'Industrial', 'RAPT4.SA': 'Industrial',
-    'ELET3.SA': 'Elétricas', 'ELET6.SA': 'Elétricas', 'EQTL3.SA': 'Elétricas', 'TAEE11.SA': 'Elétricas', 'TRPL4.SA': 'Elétricas', 'CPLE6.SA': 'Elétricas', 'CMIG4.SA': 'Elétricas', 'EGIE3.SA': 'Elétricas', 'ENBR3.SA': 'Elétricas', 'ALUP11.SA': 'Elétricas', 'AURE3.SA': 'Elétricas', 'NEOE3.SA': 'Elétricas', 'CPFE3.SA': 'Elétricas',
-    'SBSP3.SA': 'Saneamento / Outras Utilidades', 'CSMG3.SA': 'Saneamento / Outras Utilidades', 'SAPR11.SA': 'Saneamento / Outras Utilidades', 'SAPR4.SA': 'Saneamento / Outras Utilidades',
-    'RENT3.SA': 'Consumo Cíclico', 'VAMO3.SA': 'Consumo Cíclico', 'LREN3.SA': 'Consumo Cíclico', 'ALOS3.SA': 'Consumo Cíclico', 'SOMA3.SA': 'Consumo Cíclico', 'ARZZ3.SA': 'Consumo Cíclico', 'CEAB3.SA': 'Consumo Cíclico', 'AMOB3.SA': 'Consumo Cíclico', 'SMFT3.SA': 'Consumo Cíclico', 'COGN3.SA': 'Educação', 'YDUQ3.SA': 'Educação',
-    'RADL3.SA': 'Consumo Defensivo', 'CRFB3.SA': 'Consumo Defensivo', 'ASAI3.SA': 'Consumo Defensivo', 'NTCO3.SA': 'Consumo Defensivo', 'ABEV3.SA': 'Consumo Defensivo', 'JBSS3.SA': 'Consumo Defensivo', 'MRFG3.SA': 'Consumo Defensivo', 'BEEF3.SA': 'Consumo Defensivo', 'BRFS3.SA': 'Consumo Defensivo', 'SMTO3.SA': 'Consumo Defensivo',
-    'HYPE3.SA': 'Saúde', 'FLRY3.SA': 'Saúde', 'RDOR3.SA': 'Saúde', 'HAPV3.SA': 'Saúde', 'MATD3.SA': 'Saúde', 'PNVL3.SA': 'Saúde', 'ODPV3.SA': 'Saúde',
-    'VIVT3.SA': 'Serviços de Comunicação', 'TIMS3.SA': 'Serviços de Comunicação',
-    'EZTC3.SA': 'Construção Civil', 'CYRE3.SA': 'Construção Civil', 'MRVE3.SA': 'Construção Civil', 'TEND3.SA': 'Construção Civil', 'DIRR3.SA': 'Construção Civil',
-    'ITSA4.SA': 'Holdings'
+    'PETR4.SA': 'Óleo e Gás', 'PETR3.SA': 'Óleo e Gás', 'PRIO3.SA': 'Óleo e Gás', 'RRRP3.SA': 'Óleo e Gás', 'RECV3.SA': 'Óleo e Gás', 'ENAT3.SA': 'Óleo e Gás', 'BRAV3.SA': 'Óleo e Gás',
+    'VALE3.SA': 'Materiais Básicos', 'CSNA3.SA': 'Materiais Básicos', 'USIM5.SA': 'Materiais Básicos', 'GGBR4.SA': 'Materiais Básicos', 'GOAU4.SA': 'Materiais Básicos', 'SUZB3.SA': 'Materiais Básicos', 'KLBN11.SA': 'Materiais Básicos', 'KLBN4.SA': 'Materiais Básicos', 'KLBN3.SA': 'Materiais Básicos', 'CBAV3.SA': 'Materiais Básicos',
+    'ITUB4.SA': 'Serviços Financeiros', 'ITUB3.SA': 'Serviços Financeiros', 'BBDC4.SA': 'Serviços Financeiros', 'BBDC3.SA': 'Serviços Financeiros', 'BBAS3.SA': 'Serviços Financeiros', 'SANB11.SA': 'Serviços Financeiros', 'SANB3.SA': 'Serviços Financeiros', 'SANB4.SA': 'Serviços Financeiros', 'BPAC11.SA': 'Serviços Financeiros', 'B3SA3.SA': 'Serviços Financeiros', 'BMGB4.SA': 'Serviços Financeiros', 'BRBI11.SA': 'Serviços Financeiros', 'INBR34.SA': 'Serviços Financeiros', 'ABCB4.SA': 'Serviços Financeiros', 'CXSE3.SA': 'Seguros', 'BBSE3.SA': 'Seguros', 'PSSA3.SA': 'Seguros', 'IRBR3.SA': 'Seguros',
+    'WEGE3.SA': 'Industrial', 'EMBR3.SA': 'Industrial', 'TUPY3.SA': 'Industrial', 'POMO4.SA': 'Industrial', 'RAPT4.SA': 'Industrial', 'CSAN3.SA': 'Industrial', 'ECOR3.SA': 'Industrial', 'CCRO3.SA': 'Industrial', 'MOTV3.SA': 'Industrial',
+    'ELET3.SA': 'Elétricas', 'ELET6.SA': 'Elétricas', 'AXIA3.SA': 'Elétricas', 'EQTL3.SA': 'Elétricas', 'TAEE11.SA': 'Elétricas', 'TAEE3.SA': 'Elétricas', 'TAEE4.SA': 'Elétricas', 'TRPL4.SA': 'Elétricas', 'ISAE4.SA': 'Elétricas', 'ISAE3.SA': 'Elétricas', 'CPLE3.SA': 'Elétricas', 'CPLE5.SA': 'Elétricas', 'CPLE6.SA': 'Elétricas', 'CPLE11.SA': 'Elétricas', 'CMIG4.SA': 'Elétricas', 'CMIG3.SA': 'Elétricas', 'EGIE3.SA': 'Elétricas', 'ENBR3.SA': 'Elétricas', 'ENGI11.SA': 'Elétricas', 'ENGI3.SA': 'Elétricas', 'ENGI4.SA': 'Elétricas', 'ALUP11.SA': 'Elétricas', 'ALUP3.SA': 'Elétricas', 'ALUP4.SA': 'Elétricas', 'AURE3.SA': 'Elétricas', 'NEOE3.SA': 'Elétricas', 'CPFE3.SA': 'Elétricas',
+    'SBSP3.SA': 'Saneamento / Outras Utilidades', 'CSMG3.SA': 'Saneamento / Outras Utilidades', 'SAPR11.SA': 'Saneamento / Outras Utilidades', 'SAPR4.SA': 'Saneamento / Outras Utilidades', 'SAPR3.SA': 'Saneamento / Outras Utilidades',
+    'RENT3.SA': 'Consumo Cíclico', 'VAMO3.SA': 'Consumo Cíclico', 'LREN3.SA': 'Consumo Cíclico', 'ALOS3.SA': 'Consumo Cíclico', 'SOMA3.SA': 'Consumo Cíclico', 'ARZZ3.SA': 'Consumo Cíclico', 'CEAB3.SA': 'Consumo Cíclico', 'AMOB3.SA': 'Consumo Cíclico', 'SMFT3.SA': 'Consumo Cíclico', 'SBFG3.SA': 'Consumo Cíclico', 'VIVA3.SA': 'Consumo Cíclico', 'IGTI11.SA': 'Consumo Cíclico', 'MOVI3.SA': 'Consumo Cíclico', 'JHSF3.SA': 'Consumo Cíclico', 'COGN3.SA': 'Educação', 'YDUQ3.SA': 'Educação', 'VTRU3.SA': 'Educação',
+    'RADL3.SA': 'Consumo Defensivo', 'CRFB3.SA': 'Consumo Defensivo', 'ASAI3.SA': 'Consumo Defensivo', 'NTCO3.SA': 'Consumo Defensivo', 'ABEV3.SA': 'Consumo Defensivo', 'JBSS3.SA': 'Consumo Defensivo', 'MRFG3.SA': 'Consumo Defensivo', 'BEEF3.SA': 'Consumo Defensivo', 'BRFS3.SA': 'Consumo Defensivo', 'SMTO3.SA': 'Consumo Defensivo', 'SOJA3.SA': 'Consumo Defensivo', 'JALL3.SA': 'Consumo Defensivo', 'TTEN3.SA': 'Consumo Defensivo', 'AGRO3.SA': 'Consumo Defensivo', 'SLCE3.SA': 'Consumo Defensivo',
+    'HYPE3.SA': 'Saúde', 'FLRY3.SA': 'Saúde', 'RDOR3.SA': 'Saúde', 'HAPV3.SA': 'Saúde', 'MATD3.SA': 'Saúde', 'PNVL3.SA': 'Saúde', 'ODPV3.SA': 'Saúde', 'SAUD3.SA': 'Saúde',
+    'VIVT3.SA': 'Serviços de Comunicação', 'TIMS3.SA': 'Serviços de Comunicação', 'FIQE3.SA': 'Serviços de Comunicação',
+    'EZTC3.SA': 'Construção Civil', 'CYRE3.SA': 'Construção Civil', 'MRVE3.SA': 'Construção Civil', 'TEND3.SA': 'Construção Civil', 'DIRR3.SA': 'Construção Civil', 'TRIS3.SA': 'Construção Civil',
+    'ITSA4.SA': 'Holdings', 'ITSA3.SA': 'Holdings', 'BRAP4.SA': 'Holdings', 'BRAP3.SA': 'Holdings'
 }
 
 @st.cache_data(ttl=300)
@@ -500,35 +500,52 @@ def _fetch_single_sector(ticker, a_type):
     elif a_type == 'Reits':
         return 'Reits-USA'
     else:
-        # Prioridade 1: Dicionários locais de Override (salva a pátria se YF falhar ou não tiver os dados)
-        if a_type == 'Fiis' and ticker in FII_TICKER_OVERRIDE:
-            return FII_TICKER_OVERRIDE[ticker]
-        if a_type == 'Ações' and ticker in STOCK_TICKER_OVERRIDE:
-            return STOCK_TICKER_OVERRIDE[ticker]
+        ticker_clean = str(ticker).strip().upper()
+        yf_ticker, aliases = _normalize_ticker_for_yf(ticker_clean)
+        lookup_keys = [ticker_clean] + ([yf_ticker] if yf_ticker else []) + list(aliases)
 
-        # Prioridade 2: Tentar Yahoo Finance Direto (Evita o .info bugado do yfinance recente)
-        import requests
-        url = f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{ticker}?modules=assetProfile"
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': 'application/json'
-        }
-        
+        # Prioridade 1: Dicionários locais de Override (aceita ticker com ou sem .SA)
+        if a_type == 'Fiis':
+            for k in lookup_keys:
+                if k in FII_TICKER_OVERRIDE:
+                    return FII_TICKER_OVERRIDE[k]
+        if a_type == 'Ações':
+            for k in lookup_keys:
+                if k in STOCK_TICKER_OVERRIDE:
+                    return STOCK_TICKER_OVERRIDE[k]
+
+        # Prioridade 2: Tentar yfinance (autenticação automática com crumb/cookie) com fallback para quoteSummary
         raw_sector = 'Outros'
         raw_industry = 'N/A'
-        
+        query_ticker = yf_ticker or ticker_clean
+
         try:
-            resp = requests.get(url, headers=headers, timeout=4)
-            if resp.status_code == 200:
-                data = resp.json()
-                res = data.get('quoteSummary', {}).get('result', [])
-                if res and len(res) > 0 and res[0] is not None:
-                    profile = res[0].get('assetProfile', {})
-                    if profile:
-                        raw_sector = profile.get('sector', 'Outros')
-                        raw_industry = profile.get('industry', 'N/A')
-        except Exception as e:
-            pass # Silencioso, tentará o fallback se falhar
+            info = yf.Ticker(query_ticker).info or {}
+            if info:
+                raw_sector = info.get('sector') or 'Outros'
+                raw_industry = info.get('industry') or 'N/A'
+        except Exception:
+            pass
+
+        if raw_sector == 'Outros':
+            import requests
+            url = f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{query_ticker}?modules=assetProfile"
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'application/json'
+            }
+            try:
+                resp = requests.get(url, headers=headers, timeout=4)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    res = data.get('quoteSummary', {}).get('result', [])
+                    if res and len(res) > 0 and res[0] is not None:
+                        profile = res[0].get('assetProfile', {})
+                        if profile:
+                            raw_sector = profile.get('sector', 'Outros')
+                            raw_industry = profile.get('industry', 'N/A')
+            except Exception:
+                pass
 
         if a_type == 'Fiis':
             return FII_SECTOR_MAP.get(raw_industry, 'Fiis - Outros')
