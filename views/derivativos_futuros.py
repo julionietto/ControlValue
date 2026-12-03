@@ -20,7 +20,7 @@ def _fmt_pct_br(val: float, signed: bool = False) -> str:
 
 def _fmt_delta_br(val: float, source: str) -> str:
     s = f"{val:.3f}".replace(".", ",")
-    return f"{s}*" if source != "opcoes.net" else s
+    return f"{s}*" if source == "BS*" else s
 
 
 def render_derivativos_futuros_tab():
@@ -145,11 +145,14 @@ def render_derivativos_futuros_tab():
         def _on_progress(current_idx: int, total_items: int, current_ticker: str):
             if total_items <= 0:
                 return
-            pct = min(int((current_idx / total_items) * 100), 100)
+            if current_ticker == "B3 Intraday (~15 min)":
+                progress_bar.progress(90, text="Atualizando cotações intraday na B3 (~15 min)...")
+                return
+            pct = min(int((current_idx / max(total_items, 1)) * 85), 85)
             if current_idx < total_items:
                 progress_bar.progress(
                     pct,
-                    text=f"Consultando {current_ticker} no opcoes.net.br ({current_idx + 1}/{total_items})...",
+                    text=f"Consultando grade de {current_ticker} no opcoes.net.br ({current_idx + 1}/{total_items})...",
                 )
             else:
                 progress_bar.progress(100, text="Consulta finalizada!")
@@ -160,20 +163,25 @@ def render_derivativos_futuros_tab():
             expirations=selected_exp_dates,
             pause_seconds=ons.DEFAULT_ASSET_PAUSE_SECONDS,
             progress_callback=_on_progress,
+            enrich_b3_intraday=True,
         )
         progress_bar.empty()
 
         st.session_state["derivativos_futuros_snapshot"] = snapshot
+        b3_cnt = int(snapshot.get("b3_updated_count") or 0)
         if snapshot.get("errors"):
             st.warning(
                 f"Consulta concluída com avisos em {len(snapshot['errors'])} ativo(s): "
                 + ", ".join(snapshot["errors"])
             )
-        elif not snapshot.get("logged_in"):
+        elif not snapshot.get("logged_in") and b3_cnt == 0:
             st.warning(f"⚠️ {snapshot.get('auth_message', 'Consulta realizada sem login no opcoes.net.br.')}")
         else:
             label_qtd = "1 ativo" if len(valid_tickers) == 1 else f"{len(valid_tickers)} ativos"
-            st.success(f"✅ Cotações e gregas atualizadas com sucesso para {label_qtd}!")
+            if b3_cnt > 0:
+                st.success(f"✅ Cotações intraday da B3 (~15 min) atualizadas para {label_qtd} ({b3_cnt} contratos negociados hoje)!")
+            else:
+                st.success(f"✅ Cotações de fechamento atualizadas para {label_qtd}!")
 
     snapshot = st.session_state.get("derivativos_futuros_snapshot")
     if not snapshot:
@@ -237,13 +245,19 @@ def render_derivativos_futuros_tab():
         )
 
     with m_cols[len(exp_cards_to_show) + 1]:
-        auth_badge = "🟢 Autenticado" if snapshot.get("logged_in") else "🟡 Black-Scholes"
+        b3_cnt = int(snapshot.get("b3_updated_count") or 0)
+        if b3_cnt > 0:
+            source_badge = "🟢 B3 Intraday (~15 min)"
+        elif snapshot.get("logged_in"):
+            source_badge = "⚪ Fechamento (opcoes.net.br)"
+        else:
+            source_badge = "🟡 Fechamento (Black-Scholes)"
         st.markdown(
             f"""
             <div class="metric-card">
                 <div class="metric-title">Última Consulta</div>
                 <div class="metric-value" style="font-size: 1.05rem;">{snapshot.get('fetched_at', '-')}</div>
-                <div style="font-size: 0.78rem; color: #A0A0A0; margin-top: 4px;">{auth_badge} (opcoes.net.br)</div>
+                <div style="font-size: 0.78rem; color: #A0A0A0; margin-top: 4px;">{source_badge}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -274,8 +288,9 @@ def render_derivativos_futuros_tab():
 
         table_records = []
         for r in rows_exp:
-            if r["delta_source"] != "opcoes.net":
+            if r["delta_source"] == "BS*":
                 used_bs_fallback = True
+            fonte_label = "🟢 B3 (~15m)" if r.get("quote_source") == "B3 Intraday" else "⚪ Fechamento"
             table_records.append({
                 "Ativo": r["ativo"],
                 "Spot": "R$ ••••••" if is_hidden else format_brl(r["spot"]),
@@ -289,6 +304,7 @@ def render_derivativos_futuros_tab():
                 "Prêmio Estimado": "R$ ••••••" if is_hidden else format_brl(r["premio"]),
                 "Retorno (%)": "••••••" if is_hidden else _fmt_pct_br(r["retorno_pct"]),
                 "Negócios (Últ. Data)": f"{r['negocios']} ({r['data_ult']})" if r["data_ult"] else str(r["negocios"]),
+                "Fonte": fonte_label,
             })
 
         df_view = pd.DataFrame(table_records)
@@ -328,6 +344,10 @@ def render_derivativos_futuros_tab():
                 f"ℹ️ Sem opção PUT enquadrada nos filtros atuais para este vencimento: **{', '.join(missing_tickers)}**."
             )
 
+    st.caption(
+        "🟢 **B3 (~15m):** cotação intraday oficial da B3 (atraso padrão de ~15 min) com Delta recalculado pelo spot e prêmio do dia. "
+        "⚪ **Fechamento:** contrato sem negócio registrado hoje na B3 (exibindo último fechamento do opcoes.net.br)."
+    )
     if used_bs_fallback:
         st.caption(
             "\\* Delta estimado via modelo Black-Scholes porque o portal retornou o campo Delta em branco para aquele contrato específico."

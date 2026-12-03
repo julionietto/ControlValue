@@ -1,12 +1,15 @@
 import math
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
 
 import holidays
+import requests
 from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
 from dotenv import load_dotenv
@@ -15,10 +18,12 @@ LOGIN_FORM_URL = "https://opcoes.net.br/login?ctrlsOnly=true"
 LOGIN_POST_URL = "https://opcoes.net.br/login"
 OPTIONS_LIST_URL = "https://opcoes.net.br/listaopcoes/completa"
 HOME_URL = "https://opcoes.net.br/"
+B3_QUOTATION_URL = "https://cotacao.b3.com.br/mds/api/v1/InstrumentQuotation/{symbol}"
 
 DEFAULT_RISK_FREE_RATE = 0.1425
 DEFAULT_MAX_TRADE_AGE_DAYS = 10
 DEFAULT_ASSET_PAUSE_SECONDS = 2.0
+DEFAULT_B3_MAX_CANDIDATES_PER_GROUP = 10
 
 # Letras oficiais da B3 para séries de PUT por mês (Jan=M ... Dez=X)
 PUT_MONTH_LETTERS = {
@@ -436,17 +441,233 @@ def parse_put_rows_for_asset(
     return parsed
 
 
+def fetch_b3_instrument_quote(
+    symbol: str,
+    sess: Optional[requests.Session] = None,
+    timeout: int = 10,
+) -> Optional[dict]:
+    """
+    Consulta a cotação intraday oficial (atraso padrão ~15 min) de uma ação ou opção
+    diretamente na API pública da B3 (cotacao.b3.com.br).
+    Retorna None caso o contrato não tenha registrado negócios no pregão atual.
+    """
+    clean_symbol = str(symbol or "").replace(".SA", "").strip().upper()
+    if not clean_symbol:
+        return None
+
+    client = sess or requests
+    url = B3_QUOTATION_URL.format(symbol=clean_symbol)
+    try:
+        r = client.get(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+            timeout=timeout,
+        )
+        if r.status_code != 200:
+            return None
+        payload = r.json()
+    except Exception:
+        return None
+
+    if payload.get("BizSts", {}).get("cd") != "OK":
+        return None
+
+    trad_list = payload.get("Trad") or []
+    if not trad_list or not isinstance(trad_list, list):
+        return None
+
+    trad0 = trad_list[0] or {}
+    scty = trad0.get("scty") or {}
+    qtn = scty.get("SctyQtn") or {}
+    cur_prc = parse_num(qtn.get("curPrc"))
+    if cur_prc is None or cur_prc <= 0:
+        return None
+
+    return {
+        "symbol": clean_symbol,
+        "cur_prc": round(cur_prc, 4),
+        "opng_prc": parse_num(qtn.get("opngPric")),
+        "min_prc": parse_num(qtn.get("minPric")),
+        "max_prc": parse_num(qtn.get("maxPric")),
+        "prc_flcn": parse_num(qtn.get("prcFlcn")),
+        "negocios": int(parse_num(trad0.get("ttlQty")) or 0),
+        "msg_dt": str(payload.get("Msg", {}).get("dtTm", "")).strip(),
+    }
+
+
+def fetch_b3_quotes_batch(
+    symbols: list[str],
+    max_workers: int = 5,
+    timeout: int = 10,
+) -> dict[str, dict]:
+    """
+    Consulta múltiplos símbolos (ações e opções) na API pública da B3 em paralelo,
+    reutilizando conexões HTTP por thread.
+    """
+    unique_symbols = list(dict.fromkeys(
+        str(s).replace(".SA", "").strip().upper() for s in (symbols or []) if str(s).strip()
+    ))
+    if not unique_symbols:
+        return {}
+
+    thread_local = threading.local()
+
+    def _get_session() -> requests.Session:
+        s = getattr(thread_local, "session", None)
+        if s is None:
+            s = requests.Session()
+            s.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+            thread_local.session = s
+        return s
+
+    def _worker(sym: str) -> tuple[str, Optional[dict]]:
+        return sym, fetch_b3_instrument_quote(sym, sess=_get_session(), timeout=timeout)
+
+    results: dict[str, dict] = {}
+    workers = max(1, min(max_workers, len(unique_symbols)))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [executor.submit(_worker, sym) for sym in unique_symbols]
+        for fut in as_completed(futures):
+            try:
+                sym, data = fut.result()
+                if data is not None:
+                    results[sym] = data
+            except Exception:
+                continue
+
+    return results
+
+
+def _select_b3_enrichment_candidates(
+    raw_puts: list[dict],
+    max_candidates_per_group: int = DEFAULT_B3_MAX_CANDIDATES_PER_GROUP,
+) -> list[str]:
+    """
+    Seleciona para cada (ativo, vencimento) os contratos PUT OTM mais relevantes
+    próximos da faixa de Delta operacional (|Delta| entre 0,02 e 0,35) para enriquecimento
+    intraday na B3, evitando consultas desnecessárias em strikes muito profundos/distantes.
+    """
+    grouped: dict[tuple[str, str], list[dict]] = {}
+    for item in raw_puts:
+        spot = float(item.get("spot") or 0.0)
+        strike = float(item.get("strike") or 0.0)
+        if strike <= 0:
+            continue
+        if spot > 0 and strike >= spot:
+            continue
+
+        delta_site = item.get("delta_site")
+        if delta_site is not None:
+            abs_d = abs(float(delta_site))
+            if not (0.02 <= abs_d <= 0.35):
+                continue
+            score = abs(abs_d - 0.15)
+        elif spot > 0:
+            otm_pct = (spot - strike) / spot
+            if not (0.015 <= otm_pct <= 0.25):
+                continue
+            score = abs(otm_pct - 0.09)
+        else:
+            score = 1.0
+
+        rec_priority = 0 if item.get("is_recent") else 1
+        neg = int(item.get("negocios") or 0)
+        key = (str(item.get("ativo", "")), str(item.get("expiry", "")))
+        grouped.setdefault(key, []).append((rec_priority, score, -neg, item["opcao"]))
+
+    selected_codes: list[str] = []
+    seen: set[str] = set()
+    for _key, entries in grouped.items():
+        entries.sort(key=lambda e: (e[0], e[1], e[2]))
+        for entry in entries[:max_candidates_per_group]:
+            code = entry[3]
+            if code not in seen:
+                seen.add(code)
+                selected_codes.append(code)
+
+    return selected_codes
+
+
+def enrich_puts_with_b3_intraday(
+    raw_puts: list[dict],
+    spots: dict[str, float],
+    reference_date: Optional[date] = None,
+    max_candidates_per_group: int = DEFAULT_B3_MAX_CANDIDATES_PER_GROUP,
+    quote_fetcher: Optional[Callable[[list[str]], dict[str, dict]]] = None,
+) -> tuple[list[dict], dict[str, float], int]:
+    """
+    Enriquece os dados de PUTs (vindos do opcoes.net.br) com cotações intraday oficiais
+    da B3 (atraso ~15 min), atualizando também o spot das ações e recalculando o Delta
+    intraday via Black-Scholes com base no spot e prêmio do pregão atual.
+    """
+    ref = reference_date or get_sao_paulo_today()
+    fetcher = quote_fetcher or fetch_b3_quotes_batch
+
+    updated_spots = {k: float(v) for k, v in (spots or {}).items()}
+    stock_tickers = sorted({str(p.get("ativo", "")).upper() for p in raw_puts if p.get("ativo")} | set(updated_spots.keys()))
+
+    # 1. Atualiza o spot intraday das ações pela B3 (mantém fallback se sem negócio hoje)
+    b3_stock_quotes = fetcher(stock_tickers) if stock_tickers else {}
+    for tk, q in b3_stock_quotes.items():
+        if q and q.get("cur_prc", 0) > 0:
+            updated_spots[tk] = round(float(q["cur_prc"]), 2)
+
+    for item in raw_puts:
+        tk = str(item.get("ativo", "")).upper()
+        if tk in updated_spots and updated_spots[tk] > 0:
+            item["spot"] = updated_spots[tk]
+
+    # 2. Seleciona strikes candidatos e consulta preços intraday na B3 em lote paralelo
+    candidate_codes = _select_b3_enrichment_candidates(
+        raw_puts, max_candidates_per_group=max_candidates_per_group
+    )
+    b3_opt_quotes = fetcher(candidate_codes) if candidate_codes else {}
+
+    # 3. Aplica cotação B3 do dia e recalcula Delta intraday
+    b3_updated_count = 0
+    for item in raw_puts:
+        code = str(item.get("opcao", "")).upper()
+        b3_q = b3_opt_quotes.get(code)
+        if b3_q and b3_q.get("cur_prc", 0) > 0:
+            cur_prc = round(float(b3_q["cur_prc"]), 2)
+            item["ultimo"] = cur_prc
+            if int(b3_q.get("negocios") or 0) > 0:
+                item["negocios"] = int(b3_q["negocios"])
+            item["data_ult"] = ref.strftime("%d/%m/%Y")
+            item["is_recent"] = True
+            item["quote_source"] = "B3 Intraday"
+            item["prc_flcn"] = b3_q.get("prc_flcn")
+
+            # Recalcula o Delta intraday coerente com o spot e o prêmio atual da B3
+            spot_val = float(item.get("spot") or 0.0)
+            strike_val = float(item.get("strike") or 0.0)
+            try:
+                exp_dt = datetime.strptime(str(item.get("expiry", "")), "%Y-%m-%d").date()
+                T = max((exp_dt - ref).days, 1) / 365.0
+                bs_d, _ = bs_put_delta_from_price(spot_val, strike_val, T, cur_prc)
+            except Exception:
+                bs_d = None
+            item["delta_intraday"] = round(bs_d, 4) if bs_d is not None else None
+            b3_updated_count += 1
+        else:
+            item.setdefault("quote_source", "Fechamento")
+            item.setdefault("delta_intraday", None)
+
+    return raw_puts, updated_spots, b3_updated_count
+
+
 def scan_portfolio_puts(
     tickers: list[str],
     spots: dict[str, float],
     expirations: Optional[list[date]] = None,
     pause_seconds: float = DEFAULT_ASSET_PAUSE_SECONDS,
     progress_callback: Optional[Callable[[int, int, str], None]] = None,
+    enrich_b3_intraday: bool = True,
 ) -> dict:
     """
-    Autentica no opcoes.net.br e consulta as cadeias de PUT dos ativos informados,
-    um por vez com pausa configurável (padrão: 2s), retornando o snapshot bruto para
-    filtragem e simulação instantânea na interface.
+    Autentica no opcoes.net.br para obter a grade de PUTs dos ativos informados
+    (um por vez com pausa configurável) e, por padrão, enriquece as cotações e o spot
+    com preços intraday oficiais da B3 (atraso ~15 min).
     """
     ref_date = get_sao_paulo_today()
     exps = expirations or get_next_monthly_expirations(reference_date=ref_date, count=2)
@@ -457,11 +678,16 @@ def scan_portfolio_puts(
     errors: list[str] = []
 
     total = len(clean_tickers)
+    clean_spots = {
+        tk: round(float(spots.get(tk) or spots.get(f"{tk}.SA") or 0.0), 2)
+        for tk in clean_tickers
+    }
+
     for idx, tk in enumerate(clean_tickers):
         if progress_callback:
             progress_callback(idx, total, tk)
 
-        spot_val = float(spots.get(tk) or spots.get(f"{tk}.SA") or 0.0)
+        spot_val = clean_spots.get(tk, 0.0)
         raw_rows, status_code = fetch_options_multi_expiry(sess, tk, exps)
         if status_code != 200:
             errors.append(f"{tk}: HTTP {status_code}")
@@ -478,6 +704,16 @@ def scan_portfolio_puts(
         if idx < total - 1 and pause_seconds > 0:
             time.sleep(pause_seconds)
 
+    b3_updated_count = 0
+    if enrich_b3_intraday and all_puts:
+        if progress_callback:
+            progress_callback(total, total + 1, "B3 Intraday (~15 min)")
+        all_puts, clean_spots, b3_updated_count = enrich_puts_with_b3_intraday(
+            raw_puts=all_puts,
+            spots=clean_spots,
+            reference_date=ref_date,
+        )
+
     if progress_callback:
         progress_callback(total, total, "Concluído")
 
@@ -486,9 +722,10 @@ def scan_portfolio_puts(
         "reference_date": ref_date.isoformat(),
         "logged_in": logged_in,
         "auth_message": auth_msg,
+        "b3_updated_count": b3_updated_count,
         "expirations": [e.isoformat() for e in exps],
         "tickers": clean_tickers,
-        "spots": {tk: round(float(spots.get(tk) or spots.get(f"{tk}.SA") or 0.0), 2) for tk in clean_tickers},
+        "spots": clean_spots,
         "raw_puts": all_puts,
         "errors": errors,
     }
@@ -530,9 +767,17 @@ def select_best_puts(
         if negocios < min_negocios:
             continue
 
-        delta_val = item.get("delta_site")
-        delta_source = "opcoes.net"
-        if delta_val is None:
+        quote_source = item.get("quote_source", "Fechamento")
+        delta_intraday = item.get("delta_intraday")
+        delta_site = item.get("delta_site")
+
+        if quote_source == "B3 Intraday" and delta_intraday is not None:
+            delta_val = delta_intraday
+            delta_source = "B3 Intraday"
+        elif delta_site is not None:
+            delta_val = delta_site
+            delta_source = "opcoes.net"
+        else:
             try:
                 exp_dt = datetime.strptime(exp_iso, "%Y-%m-%d").date()
             except ValueError:
@@ -569,6 +814,8 @@ def select_best_puts(
             "delta": round(-abs_delta, 4),
             "abs_delta": abs_delta,
             "delta_source": delta_source,
+            "quote_source": quote_source,
+            "prc_flcn": item.get("prc_flcn"),
             "qtd": qtd,
             "capital_alocado": capital_alocado,
             "premio": premio,

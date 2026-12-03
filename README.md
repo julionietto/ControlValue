@@ -18,7 +18,8 @@ Este projeto apresenta um sistema avançado de Continuous Integration/Continuous
 *   **Gestão Automatizada do Crescimento Patrimonial:** Rastreamento do **Pico Histórico**, virada e registro automático de saldo diário através de jobs de sincronização (`sync_job.py`) e interações na interface Streamlit.
 *   **Scanner Avançado de Derivativos e Futuros (Cash-Secured PUTs):** 
     *   Implementação do módulo especializado `opcoes_net_service.py`, que realiza consulta automatizada de cadeias de opções com suporte a sessões autenticadas no portal `opcoes.net.br` e fallback inteligente via modelo Black-Scholes para estimativa de Delta e Volatilidade Implícita.
-    *   Aba **"Derivativos Futuros"** integrada ao painel de derivativos (inicialmente restrita ao usuário ID 1), oferecendo um scanner automatizado para ações ativas da carteira. Permite simulações instantâneas de alocação de capital, filtragem por delta máximo, liquidez (negócios), vencimentos mensais padrão da B3 baseados no calendário financeiro oficial (`holidays.financial_holidays`), seleção da melhor opção OTM e cálculo automático de lotes múltiplos de 100, prêmio estimado e retorno percentual.
+    *   **Enriquecimento Intraday B3 em Lote:** O serviço realiza varredura com multithreading (`ThreadPoolExecutor`) e cotação oficial intraday (~15 min de atraso) diretamente na API pública da B3 (`cotacao.b3.com.br`) para os contratos candidatos. Isso atualiza o spot das ações, valida negócios do dia e recalcula dinamicamente o Delta via Black-Scholes utilizando o prêmio e o preço atual do pregão.
+    *   Aba **"Derivativos Futuros"** integrada ao painel de derivativos (inicialmente restrita ao usuário ID 1), oferecendo um scanner automatizado para ações ativas da carteira. Permite simulações instantâneas de alocação de capital, filtragem por delta máximo, liquidez (negócios), vencimentos mensais padrão da B3 baseados no calendário financeiro oficial (`holidays.financial_holidays`), seleção da melhor opção OTM, indicação clara da fonte de cotação (B3 Intraday vs. Fechamento) e cálculo automático de lotes múltiplos de 100, prêmio estimado e retorno percentual.
 *   **Compatibilidade Aprimorada:** Configurações para forçar a codificação UTF-8 no console e tratamento robusto de exceções de rede e APIs.
 *   **Processo de Deploy Robusto:** Automatiza `git add`, `git commit` e `git push` com relatórios HTML de testes abertos automaticamente no navegador.
 *   **Radar de Balanceamento e Aporte Inteligente:** Identifica o "Melhor Ativo para Aporte" com base em metas de alocação, preços de teto e priorização global entre mercados (Brasil e EUA).
@@ -36,7 +37,7 @@ Para executar este projeto, você precisará ter instalado:
 *   **Streamlit:** Framework para criação de aplicações web interativas.
 *   **PostgreSQL & psycopg2:** Banco de dados relacional e driver Python.
 *   **reportlab & matplotlib:** Bibliotecas para geração de relatórios PDF e gráficos.
-*   **google-generativeai, pandas, curl-cffi, beautifulsoup4, holidays:** Bibliotecas para IA, manipulação de dados, web scraping e calendário financeiro/feriados da B3.
+*   **google-generativeai, pandas, curl-cffi, beautifulsoup4, holidays, requests:** Bibliotecas para IA, manipulação de dados, requisições HTTP, web scraping e calendário financeiro/feriados da B3.
 
 ## Instalação
 
@@ -105,12 +106,12 @@ O `auto_push.py` irá:
 
 **Para acessar funcionalidades avançadas na interface Streamlit:**
 *   Acesse o **Report Executivo** pelo menu de perfil para gerar análises e PDFs, acompanhando a aba de **Crescimento Patrimonial**.
-*   Acesse o painel de **Derivativos** para utilizar a aba **Derivativos Futuros** (Scanner de PUTs Cobertas).
+*   Acesse o painel de **Derivativos** para utilizar a aba **Derivativos Futuros** (Scanner avançado de PUTs com enriquecimento intraday B3).
 
 ## Arquitetura do Projeto
 
 *   `auto_push.py`: Orquestrador principal do pipeline de CI/CD.
-*   `opcoes_net_service.py`: Serviço dedicado à integração com o portal `opcoes.net.br`, gerenciando autenticação via `curl_cffi`, cálculo de vencimentos mensais da B3 considerando feriados financeiros oficiais, parsing de cotações, tratamento de gregas e inversão Black-Scholes para fallback de Delta.
+*   `opcoes_net_service.py`: Serviço dedicado à integração com o portal `opcoes.net.br` e cotações intraday da B3 (`cotacao.b3.com.br`), gerenciando autenticação via `curl_cffi`, requisições paralelas em lote (`ThreadPoolExecutor`), cálculo de vencimentos mensais da B3 considerando feriados financeiros oficiais, parsing de cotações, tratamento de gregas e inversão Black-Scholes para fallback de Delta.
 *   `vg_research_service.py`: Serviço de web scraping para extração de preços de referência da VG Research.
 *   `sync_job.py`: Script de sincronização agendada para rotinas de manutenção, virada anual, saldo diário e atualização mensal de preços de ativos.
 *   `app.py`: Ponto de entrada da aplicação Streamlit e gerenciamento de sessões.
@@ -120,7 +121,7 @@ O `auto_push.py` irá:
 *   `views/`: Controladores de interface Streamlit, incluindo `derivativos.py`, `derivativos_futuros.py`, `geral.py`, `proventos_resumo.py`, `report_executivo.py`, `admin_import_precos.py`, entre outros.
 *   `utils/`: Funções utilitárias e formatadores (`formatters.py`).
 *   `docs/`: Documentação técnica (`architecture.md`, `manual_do_usuario.md`, relatórios PDF de exemplo e relatório de testes `test_report.html`).
-*   `tests/`: Suíte automatizada com 62+ testes unitários e de integração (`test_opcoes_net_service.py`, `test_auth.py`, `test_ativos_precos.py`, `test_vg_research.py`, etc.).
+*   `tests/`: Suíte automatizada com 65+ testes unitários e de integração cobrindo serviços de opções, enriquecimento intraday B3, autenticação, preços e web scraping.
 
 ## Contribuição
 

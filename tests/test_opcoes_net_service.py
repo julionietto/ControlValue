@@ -181,3 +181,118 @@ class TestOptionParsingAndSelection:
         assert -0.15 <= dec[0]["delta"] < 0
         assert dec[0]["qtd"] == 700
         assert dec[0]["premio"] == pytest.approx(140.0)
+
+
+class TestB3IntradayEnrichment:
+    def test_fetch_b3_instrument_quote_ok_and_nok(self):
+        class DummyResp:
+            def __init__(self, status_code, payload):
+                self.status_code = status_code
+                self._payload = payload
+
+            def json(self):
+                return self._payload
+
+        class DummySess:
+            def __init__(self, mapping):
+                self.mapping = mapping
+
+            def get(self, url, headers=None, timeout=10):
+                for sym, resp in self.mapping.items():
+                    if url.endswith(sym):
+                        return resp
+                return DummyResp(404, {})
+
+        sess = DummySess({
+            "BBASM140": DummyResp(200, {
+                "BizSts": {"cd": "OK"},
+                "Msg": {"dtTm": "2026-12-03 18:16:25"},
+                "Trad": [{
+                    "scty": {"SctyQtn": {"opngPric": 0.23, "minPric": 0.21, "maxPric": 0.33, "curPrc": 0.33, "prcFlcn": 65.0}},
+                    "ttlQty": 66,
+                }],
+            }),
+            "CPLEM145": DummyResp(200, {
+                "BizSts": {"cd": "NOK", "desc": "Quotation not available."},
+                "Msg": {"dtTm": "2026-12-03 18:16:25"},
+            }),
+        })
+
+        q_ok = ons.fetch_b3_instrument_quote("BBASM140", sess=sess)
+        assert q_ok is not None
+        assert q_ok["cur_prc"] == pytest.approx(0.33)
+        assert q_ok["negocios"] == 66
+        assert q_ok["prc_flcn"] == pytest.approx(65.0)
+
+        assert ons.fetch_b3_instrument_quote("CPLEM145", sess=sess) is None
+
+    def test_enrich_puts_with_b3_intraday_updates_spot_price_and_recalculates_delta(self):
+        raw_puts = [
+            # BBASM140 ontem tinha Delta -0.134 (R$ 0.20), hoje BBAS3 caiu para 15.63 e BBASM140 subiu para 0.33 (Delta > 0.15!)
+            {
+                "ativo": "BBAS3", "spot": 16.32, "expiry": "2027-01-15", "opcao": "BBASM140",
+                "mod": "E", "strike": 14.20, "ultimo": 0.20, "negocios": 93, "volume": 8848.0,
+                "data_ult": "02/12/2026", "is_recent": True, "delta_site": -0.1343, "iv_site": 0.49,
+            },
+            # Strike mais baixo (R$ 13.20) hoje negociado a R$ 0.14 -> entra no limite |Delta| <= 0.15!
+            {
+                "ativo": "BBAS3", "spot": 16.32, "expiry": "2027-01-15", "opcao": "BBASM132",
+                "mod": "E", "strike": 13.20, "ultimo": 0.08, "negocios": 20, "volume": 1000.0,
+                "data_ult": "02/12/2026", "is_recent": True, "delta_site": -0.065, "iv_site": 0.49,
+            },
+            # Opção sem negócio hoje na B3 -> mantém fechamento
+            {
+                "ativo": "BBAS3", "spot": 16.32, "expiry": "2027-01-15", "opcao": "BBASM125",
+                "mod": "E", "strike": 12.50, "ultimo": 0.05, "negocios": 5, "volume": 200.0,
+                "data_ult": "02/12/2026", "is_recent": True, "delta_site": -0.04, "iv_site": 0.49,
+            },
+        ]
+
+        mock_b3 = {
+            "BBAS3": {"symbol": "BBAS3", "cur_prc": 15.63, "negocios": 38851, "prc_flcn": -4.23},
+            "BBASM140": {"symbol": "BBASM140", "cur_prc": 0.33, "negocios": 66, "prc_flcn": 65.0},
+            "BBASM132": {"symbol": "BBASM132", "cur_prc": 0.14, "negocios": 35, "prc_flcn": 75.0},
+        }
+
+        enriched, updated_spots, count = ons.enrich_puts_with_b3_intraday(
+            raw_puts=raw_puts,
+            spots={"BBAS3": 16.32},
+            reference_date=date(2026, 12, 3),
+            quote_fetcher=lambda syms: {s: mock_b3[s] for s in syms if s in mock_b3},
+        )
+
+        assert updated_spots["BBAS3"] == pytest.approx(15.63)
+        assert count == 2
+        by_code = {p["opcao"]: p for p in enriched}
+
+        assert by_code["BBASM140"]["quote_source"] == "B3 Intraday"
+        assert by_code["BBASM140"]["ultimo"] == pytest.approx(0.33)
+        assert by_code["BBASM140"]["negocios"] == 66
+        assert by_code["BBASM140"]["delta_intraday"] is not None
+        assert abs(by_code["BBASM140"]["delta_intraday"]) > 0.15  # Subiu acima do limite hoje!
+
+        assert by_code["BBASM132"]["quote_source"] == "B3 Intraday"
+        assert by_code["BBASM132"]["ultimo"] == pytest.approx(0.14)
+        assert by_code["BBASM132"]["delta_intraday"] is not None
+        assert abs(by_code["BBASM132"]["delta_intraday"]) <= 0.15
+
+        assert by_code["BBASM125"]["quote_source"] == "Fechamento"
+
+        # select_best_puts deve escolher BBASM132 (intraday dentro do limite), descartando BBASM140 (estourou 0.15 hoje)
+        res = ons.select_best_puts(
+            raw_puts=enriched,
+            expirations=["2027-01-15"],
+            capital=30000.0,
+            max_abs_delta=0.15,
+            min_negocios=1,
+            only_recent=True,
+            reference_date=date(2026, 12, 3),
+        )
+        jan = res["2027-01-15"]
+        assert len(jan) == 1
+        assert jan[0]["opcao"] == "BBASM132"
+        assert jan[0]["quote_source"] == "B3 Intraday"
+        assert jan[0]["delta_source"] == "B3 Intraday"
+        assert jan[0]["ultimo"] == pytest.approx(0.14)
+        assert jan[0]["qtd"] == 2200  # 30000 // 13.20 = 2272 -> 2200
+        assert jan[0]["premio"] == pytest.approx(308.0)
