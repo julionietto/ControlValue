@@ -5,6 +5,7 @@ import db
 import services as svc
 from utils.formatters import format_ticker_for_display, format_brl
 from components.ui import render_top_header
+from views.derivativos_futuros import render_derivativos_futuros_tab
 
 def render_derivativos_view():
     render_top_header("Derivativos", "Controle de operações, travas e lançamentos cobertos.")
@@ -196,14 +197,16 @@ def render_derivativos_view():
     if st.session_state.get('show_confirm_delete_opcao', False):
         opcao_id_del = st.session_state.get('opcao_to_delete')
         confirm_delete_opcao_dialog(opcao_id_del)
+
+    def _render_operacoes_tab():
+        opcoes_df = db.get_opcoes(st.session_state.user_id)
         
-    opcoes_df = db.get_opcoes(st.session_state.user_id)
-    
-    if opcoes_df.empty:
-        st.info("Nenhum derivativo registrado para essa conta.")
-        if st.button("Adicionar Opção", type="primary"):
-            dialog_add_opcao()
-    else:
+        if opcoes_df.empty:
+            st.info("Nenhum derivativo registrado para essa conta.")
+            if st.button("Adicionar Opção", type="primary"):
+                dialog_add_opcao()
+            return
+
         display_df = opcoes_df.copy()
         
         tickers = display_df['ativo'].unique().tolist()
@@ -388,5 +391,15 @@ def render_derivativos_view():
         st.markdown("---")
         if st.button("Adicionar Opção", type="primary"):
             dialog_add_opcao()
-        
+
+    # Funcionalidade 'Derivativos Futuros' restrita inicialmente ao investidor user_id = 1
+    if int(st.session_state.get("user_id") or 0) == 1:
+        tab_operacoes, tab_futuros = st.tabs(["📋 Minhas Operações", "🎯 Derivativos Futuros"])
+        with tab_operacoes:
+            _render_operacoes_tab()
+        with tab_futuros:
+            render_derivativos_futuros_tab()
+    else:
+        _render_operacoes_tab()
+
     st.stop()
