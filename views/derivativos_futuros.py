@@ -25,52 +25,55 @@ def _fmt_delta_br(val: float, source: str) -> str:
 
 def render_derivativos_futuros_tab():
     """
-    Renderiza a aba 'Derivativos Futuros' (Scanner de PUTs cobertas — Cash-Secured PUTs)
-    usando as ações ativas da carteira do investidor e dados autenticados do opcoes.net.br.
+    Renderiza a aba 'Derivativos Futuros' permitindo selecionar ativos da carteira
+    (ou digitar novos códigos válidos da B3) e escolher quais vencimentos futuros consultar.
     """
     user_id = st.session_state.get("user_id")
     is_hidden = st.session_state.get("hide_values", False)
 
-    # 1. Busca as ações ativas (asset_type == 'Ações' e quantity > 0) do investidor
+    # 1. Busca as ações ativas (asset_type == 'Ações' e quantity > 0) do investidor para popular o combo
     assets_df = db.get_all_assets(user_id)
-    if assets_df.empty:
-        st.info("Nenhuma ação ativa encontrada na carteira para simulação de derivativos futuros.")
-        return
-
-    acoes_df = assets_df[
-        (assets_df["asset_type"] == "Ações") & (assets_df["quantity"] > 1e-5)
-    ].copy()
-
-    if acoes_df.empty:
-        st.info("Nenhuma ação ativa (tipo 'Ações' com quantidade positiva) encontrada na carteira.")
-        return
-
-    raw_tickers_sa = sorted(acoes_df["ticker"].dropna().unique().tolist())
-    clean_tickers = sorted({format_ticker_for_display(t).strip().upper() for t in raw_tickers_sa})
+    portfolio_tickers: list[str] = []
+    if not assets_df.empty:
+        acoes_df = assets_df[
+            (assets_df["asset_type"] == "Ações") & (assets_df["quantity"] > 1e-5)
+        ]
+        if not acoes_df.empty:
+            raw_tickers_sa = acoes_df["ticker"].dropna().unique().tolist()
+            portfolio_tickers = sorted({format_ticker_for_display(t).strip().upper() for t in raw_tickers_sa})
 
     today_sp = ons.get_sao_paulo_today()
-    next_exps = ons.get_next_monthly_expirations(reference_date=today_sp, count=2)
-    exps_str = " e ".join(e.strftime("%d/%m/%Y") for e in next_exps)
+    available_exps = ons.get_next_monthly_expirations(reference_date=today_sp, count=6)
+    exp_label_to_date = {e.strftime("%d/%m/%Y"): e for e in available_exps}
+    exp_labels = list(exp_label_to_date.keys())
 
-    st.markdown(
-        f"""
-        <div style='background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
-                    border-radius: 10px; padding: 12px 16px; margin-bottom: 16px;'>
-            <div style='font-size: 0.95rem; color: #E0E0E0;'>
-                <b>🎯 Scanner de PUTs Cobertas (Cash-Secured PUT)</b> —
-                Ações ativas monitoradas (<b>{len(clean_tickers)}</b>):
-                <span style='color: #00CC96;'>{", ".join(clean_tickers)}</span>
-            </div>
-            <div style='font-size: 0.85rem; color: #9E9E9E; margin-top: 4px;'>
-                Próximos vencimentos mensais B3 (3ª sexta-feira útil de São Paulo): <b>{exps_str}</b>.
-                Traz apenas a opção PUT OTM mais próxima do limite de Delta configurado, com lotes múltiplos de 100.
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    # 2. Filtros de Ativos (com inclusão de novos códigos) e Vencimentos Futuros
+    col_ativos, col_venc = st.columns([2.2, 1.4])
+    with col_ativos:
+        selected_raw_tickers = st.multiselect(
+            "📌 Ativos",
+            options=portfolio_tickers,
+            default=[],
+            accept_new_options=True,
+            placeholder="Selecione ativos da carteira ou digite um novo código (ex: MGLU3)",
+            key="dfut_selected_tickers",
+            help="Escolha um ou mais ativos da sua carteira ou digite qualquer código válido da B3 e pressione Enter.",
+        )
+    with col_venc:
+        selected_exp_labels = st.multiselect(
+            "📅 Vencimentos Futuros",
+            options=exp_labels,
+            default=exp_labels[:2],
+            placeholder="Selecione um ou mais vencimentos",
+            key="dfut_selected_expirations",
+            help="Selecione quais próximos vencimentos mensais da B3 deseja consultar (3ª sexta-feira útil).",
+        )
+
+    selected_exp_dates = sorted(
+        [exp_label_to_date[lbl] for lbl in selected_exp_labels if lbl in exp_label_to_date]
     )
 
-    # 2. Painel de Parâmetros e Ação
+    # 3. Painel de Parâmetros e Ação
     c_cap, c_delta, c_liq, c_btn = st.columns([1.4, 1.1, 1.1, 1.2], vertical_alignment="bottom")
     with c_cap:
         capital_disponivel = st.number_input(
@@ -112,13 +115,26 @@ def render_derivativos_futuros_tab():
             key="btn_consultar_derivativos_futuros",
         )
 
-    # 3. Execução da consulta sob demanda (pausa de 2s por ativo, 1 requisição multi-vencimento)
+    # 4. Execução da consulta sob demanda apenas para os ativos e vencimentos escolhidos
     if consultar_clicked:
-        progress_bar = st.progress(0, text="Obtendo cotações atuais das ações da carteira...")
-        status_placeholder = st.empty()
+        valid_tickers, invalid_tickers = ons.normalize_and_validate_tickers(selected_raw_tickers)
+        if invalid_tickers:
+            st.warning(
+                f"Código(s) de ativo inválido(s) ignorado(s): **{', '.join(invalid_tickers)}**. "
+                "Informe códigos válidos da B3 (ex.: BBAS3, MGLU3, KLBN11)."
+            )
 
-        # Reaproveita o serviço de preços do ControlValue para as cotações spot
-        tickers_yf = [f"{t}.SA" if "." not in t else t for t in clean_tickers]
+        if not valid_tickers:
+            st.warning("Selecione pelo menos um ativo da carteira ou digite um código válido para consultar.")
+            return
+
+        if not selected_exp_dates:
+            st.warning("Selecione pelo menos um vencimento futuro para consultar.")
+            return
+
+        progress_bar = st.progress(0, text="Obtendo cotações atuais dos ativos selecionados...")
+
+        tickers_yf = [f"{t}.SA" if "." not in t else t for t in valid_tickers]
         prices_map = svc.fetch_current_prices(tickers_yf, st.session_state.get("refresh_id", 0))
         spots = {
             format_ticker_for_display(k).strip().upper(): float(v)
@@ -139,14 +155,13 @@ def render_derivativos_futuros_tab():
                 progress_bar.progress(100, text="Consulta finalizada!")
 
         snapshot = ons.scan_portfolio_puts(
-            tickers=clean_tickers,
+            tickers=valid_tickers,
             spots=spots,
-            expirations=next_exps,
+            expirations=selected_exp_dates,
             pause_seconds=ons.DEFAULT_ASSET_PAUSE_SECONDS,
             progress_callback=_on_progress,
         )
         progress_bar.empty()
-        status_placeholder.empty()
 
         st.session_state["derivativos_futuros_snapshot"] = snapshot
         if snapshot.get("errors"):
@@ -157,19 +172,17 @@ def render_derivativos_futuros_tab():
         elif not snapshot.get("logged_in"):
             st.warning(f"⚠️ {snapshot.get('auth_message', 'Consulta realizada sem login no opcoes.net.br.')}")
         else:
-            st.success(f"✅ Cotações e gregas atualizadas com sucesso para {len(clean_tickers)} ações!")
+            label_qtd = "1 ativo" if len(valid_tickers) == 1 else f"{len(valid_tickers)} ativos"
+            st.success(f"✅ Cotações e gregas atualizadas com sucesso para {label_qtd}!")
 
     snapshot = st.session_state.get("derivativos_futuros_snapshot")
     if not snapshot:
-        st.info(
-            "👆 Clique em **🔍 Consultar Opções** para buscar as PUTs disponíveis no **opcoes.net.br** "
-            f"(leva cerca de ~{max(len(clean_tickers) * 2, 5)} segundos com intervalo de 2s por ativo)."
-        )
         return
 
-    # 4. Recálculo instantâneo a partir do snapshot em sessão
+    # 5. Recálculo instantâneo a partir do snapshot em sessão
     ref_dt = datetime.strptime(snapshot["reference_date"], "%Y-%m-%d").date()
-    expirations_iso = snapshot["expirations"]
+    selected_exp_isos = {e.isoformat() for e in selected_exp_dates}
+    expirations_iso = [e for e in snapshot["expirations"] if e in selected_exp_isos] or snapshot["expirations"]
 
     best_by_expiry = ons.select_best_puts(
         raw_puts=snapshot["raw_puts"],
@@ -181,9 +194,10 @@ def render_derivativos_futuros_tab():
         reference_date=ref_dt,
     )
 
-    # 5. Cards de resumo executivo
-    m_cols = st.columns(4)
-    for i, exp_iso in enumerate(expirations_iso[:2]):
+    # 6. Cards de resumo executivo (adaptado ao número de vencimentos exibidos)
+    exp_cards_to_show = expirations_iso[:2]
+    m_cols = st.columns(len(exp_cards_to_show) + 2)
+    for i, exp_iso in enumerate(exp_cards_to_show):
         exp_dt = datetime.strptime(exp_iso, "%Y-%m-%d").date()
         rows_exp = best_by_expiry.get(exp_iso, [])
         if rows_exp:
@@ -206,12 +220,14 @@ def render_derivativos_futuros_tab():
                 unsafe_allow_html=True,
             )
 
-    with m_cols[2]:
+    qtd_ativos_snap = len(snapshot.get("tickers", []))
+    ativos_label = "1 ativo" if qtd_ativos_snap == 1 else f"{qtd_ativos_snap} ativos"
+    with m_cols[len(exp_cards_to_show)]:
         st.markdown(
             f"""
             <div class="metric-card">
-                <div class="metric-title">Ações Monitoradas</div>
-                <div class="metric-value" style="font-size: 1.15rem;">{len(snapshot.get('tickers', []))} ativos</div>
+                <div class="metric-title">Ativos Consultados</div>
+                <div class="metric-value" style="font-size: 1.15rem;">{ativos_label}</div>
                 <div style="font-size: 0.78rem; color: #A0A0A0; margin-top: 4px;">
                     Delta máx: -{f"{max_delta:.2f}".replace(".", ",")} | Mín. neg: {min_negocios}
                 </div>
@@ -220,7 +236,7 @@ def render_derivativos_futuros_tab():
             unsafe_allow_html=True,
         )
 
-    with m_cols[3]:
+    with m_cols[len(exp_cards_to_show) + 1]:
         auth_badge = "🟢 Autenticado" if snapshot.get("logged_in") else "🟡 Black-Scholes"
         st.markdown(
             f"""
@@ -235,7 +251,7 @@ def render_derivativos_futuros_tab():
 
     st.markdown("<div style='margin-top: 18px;'></div>", unsafe_allow_html=True)
 
-    # 6. Renderização das duas tabelas (uma por vencimento)
+    # 7. Renderização das tabelas (uma por vencimento selecionado)
     used_bs_fallback = False
 
     for exp_iso in expirations_iso:

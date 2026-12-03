@@ -52,6 +52,19 @@ class TestParsingHelpers:
         assert ons.is_recent_trade("2026-02-25", reference_date=ref) == (False, "25/02/2026")
         assert ons.is_recent_trade("", reference_date=ref) == (False, "")
 
+    def test_normalize_and_validate_tickers(self):
+        valid, invalid = ons.normalize_and_validate_tickers([
+            "bbas3", "PETR4.SA", "BBAS3", "klbn11", "B3SA3", "mglu3", "invalido", "12345", "  "
+        ])
+        assert valid == ["BBAS3", "PETR4", "KLBN11", "B3SA3", "MGLU3"]
+        assert invalid == ["INVALIDO", "12345"]
+
+    def test_six_monthly_expirations_have_unique_put_letters(self):
+        exps = ons.get_next_monthly_expirations(reference_date=date(2026, 12, 3), count=6)
+        assert len(exps) == 6
+        letters = [ons.get_put_month_letter(e.month) for e in exps]
+        assert len(set(letters)) == 6
+
 
 class TestOptionParsingAndSelection:
     def test_parse_multi_expiry_rows_separates_by_series_letter(self):

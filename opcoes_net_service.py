@@ -110,6 +110,34 @@ def extract_series_letter(option_ticker: str) -> str:
     return ""
 
 
+def normalize_and_validate_tickers(raw_tickers: list[str]) -> tuple[list[str], list[str]]:
+    """
+    Normaliza e valida códigos de ativos da B3 informados pelo usuário (ex: 'bbas3', 'PETR4.SA', 'KLBN11').
+    Retorna (valid_tickers, invalid_tickers), removendo duplicados preservando a ordem.
+    """
+    valid: list[str] = []
+    invalid: list[str] = []
+    seen_valid: set[str] = set()
+    seen_invalid: set[str] = set()
+
+    for raw in raw_tickers or []:
+        text = str(raw or "").strip().upper()
+        if not text:
+            continue
+        clean = text[:-3] if text.endswith(".SA") else text
+        # Padrão B3 para ações/units/ETFs/BDRs: 4 caracteres alfanuméricos (começando por letra) + 1 ou 2 dígitos
+        if re.match(r"^[A-Z][A-Z0-9]{3}\d{1,2}$", clean):
+            if clean not in seen_valid:
+                seen_valid.add(clean)
+                valid.append(clean)
+        else:
+            if text not in seen_invalid:
+                seen_invalid.add(text)
+                invalid.append(text)
+
+    return valid, invalid
+
+
 def format_cpf(raw: str) -> str:
     """Formata CPF de 11 dígitos no padrão esperado pelo formulário (000.000.000-00)."""
     digits = re.sub(r"\D", "", str(raw or ""))
