@@ -194,6 +194,48 @@ def test_build_consolidado_anual_table_html():
     assert "••••••" in html_hidden
 
 
+def test_build_ranking_pagadores_table_and_chart():
+    import pandas as pd
+    from views.proventos_ranking import (
+        build_ranking_pagadores_table_html,
+        build_ranking_pagadores_chart,
+    )
+
+    ranking_df = pd.DataFrame([
+        {"Posição": 1, "Ativo": "BBAS3", "Valor Anual": 5000.0},
+        {"Posição": 2, "Ativo": "PETR4", "Valor Anual": 3000.0},
+        {"Posição": 3, "Ativo": "VALE3", "Valor Anual": 1500.0},
+        {"Posição": 4, "Ativo": "ITSA4", "Valor Anual": 500.0},
+    ])
+
+    html = build_ranking_pagadores_table_html(ranking_df, hide_values=False)
+    assert "\n    " not in html  # Não pode gerar bloco de código Markdown
+    assert "🥇 #1" in html
+    assert "🥈 #2" in html
+    assert "🥉 #3" in html
+    assert "#4" in html
+    assert "R$ 5.000,00" in html
+    assert "50,00%" in html
+    assert "30,00%" in html
+    assert "R$ 10.000,00" in html  # Total acumulado
+    assert "4 ativos" in html
+    assert "100,00%" in html
+
+    html_hidden = build_ranking_pagadores_table_html(ranking_df, hide_values=True)
+    assert "R$ 5.000,00" not in html_hidden
+    assert "R$ ••••••" in html_hidden
+
+    fig = build_ranking_pagadores_chart(ranking_df, hide_values=False)
+    assert len(fig.data) == 1
+    assert fig.data[0].orientation == "h"
+    assert list(fig.data[0].y) == ["BBAS3", "PETR4", "VALE3", "ITSA4"]
+    assert list(fig.data[0].x) == [5000.0, 3000.0, 1500.0, 500.0]
+    assert fig.data[0].marker.color[0] == "#00CC96"
+
+    fig_hidden = build_ranking_pagadores_chart(ranking_df, hide_values=True)
+    assert all(t == "••••" for t in fig_hidden.data[0].text)
+
+
 def test_empty_unified_df_columns():
     import pandas as pd
     from utils.formatters import format_ticker_for_display

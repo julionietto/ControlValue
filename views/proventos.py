@@ -417,56 +417,17 @@ def render_proventos_view():
             if not df_ano_ranking.empty:
                 ranking_df = df_ano_ranking.groupby('ticker')['valor'].sum().reset_index()
                 ranking_df.rename(columns={'valor': 'Valor Anual', 'ticker': 'Ativo'}, inplace=True)
-                ranking_df['Ativo'] = ranking_df['Ativo'].apply(format_ticker_for_display)
-                ranking_df = ranking_df.sort_values(by='Valor Anual', ascending=False).reset_index(drop=True)
-                ranking_df.index = ranking_df.index + 1
-                ranking_df = ranking_df.reset_index().rename(columns={'index': 'Posição'})
-                
-                max_val = ranking_df['Valor Anual'].max()
-                fig = px.bar(
-                    ranking_df,
-                    x='Ativo', 
-                    y='Valor Anual',
-                    text_auto='.2f',
-                    color='Valor Anual',
-                    color_continuous_scale='tempo',
-                    template='plotly_dark'
-                )
-                
-                fig.update_traces(
-                    textfont_size=12,
-                    textangle=0,
-                    textposition="outside",
-                    cliponaxis=False,
-                    marker_line_color="#1f1f1f",
-                    marker_line_width=1,
-                    opacity=0.9
-                )
-                
-                fig.update_layout(
-                    margin=dict(l=20, r=20, t=30, b=20),
-                    paper_bgcolor='rgba(0,0,0,0)',
-                    plot_bgcolor='rgba(0,0,0,0)',
-                    coloraxis_showscale=False,
-                    xaxis=dict(title=""),
-                    yaxis=dict(title="Valor Anual (R$)", range=[0, max_val * 1.15], showgrid=True, gridcolor="#333333"),
-                    hovermode="x unified"
-                )
-                
-                if st.session_state.get('hide_values', False):
-                    st.info("📊 Gráfico oculto para privacidade.")
+                ranking_df = ranking_df[ranking_df['Valor Anual'] > 0].copy()
+                if ranking_df.empty:
+                    st.info(f"Nenhum provento pago registrado para o ano {ano_selecionado}.")
                 else:
-                    st.plotly_chart(fig, use_container_width=True)
-                
-                ranking_display = ranking_df.copy()
-                ranking_display['Posição'] = ranking_display['Posição'].apply(lambda x: f"#{x}")
-                is_hidden = st.session_state.get('hide_values', False)
-                ranking_display['Valor Anual'] = ranking_display['Valor Anual'].apply(lambda val: "R$ ••••••" if is_hidden else f"R$ {val:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
-                
-                styled_rank = ranking_display.style.set_properties(**{'text-align': 'center'}, subset=['Posição', 'Ativo'])\
-                                                 .set_properties(**{'text-align': 'right'}, subset=['Valor Anual'])
-                
-                st.dataframe(styled_rank, hide_index=True, use_container_width=True)
+                    from views.proventos_ranking import render_ranking_pagadores_section
+                    ranking_df['Ativo'] = ranking_df['Ativo'].apply(format_ticker_for_display)
+                    ranking_df = ranking_df.sort_values(by='Valor Anual', ascending=False).reset_index(drop=True)
+                    ranking_df.index = ranking_df.index + 1
+                    ranking_df = ranking_df.reset_index().rename(columns={'index': 'Posição'})
+                    is_hidden = st.session_state.get('hide_values', False)
+                    render_ranking_pagadores_section(ranking_df, hide_values=is_hidden)
             else:
                 st.info(f"Nenhum provento registrado para o ano {ano_selecionado}.")
 
