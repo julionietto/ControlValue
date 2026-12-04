@@ -10,8 +10,9 @@ import plotly.express as px  # type: ignore # pyrefly: ignore[missing-import]
 import numpy as np  # type: ignore
 from streamlit_autorefresh import st_autorefresh  # type: ignore # pyrefly: ignore[missing-import]
 from contextlib import contextmanager
-from utils.formatters import format_ticker_for_display, escape_html, format_brl, infer_asset_type, get_annual_proventos_summary
+from utils.formatters import format_ticker_for_display, escape_html, format_brl, infer_asset_type, get_annual_proventos_summary, format_growth_pct
 from components.ui import create_card, render_top_header
+from components.clickable_table import render_clickable_table
 from components.global_dialogs import dialog_importar_ativos, dialog_importar_proventos, dialog_user_profile
 from utils.refresh_manager import is_market_open, get_market_status
 
@@ -25,16 +26,26 @@ def _fmt_usd_brl_style(val: float) -> str:
     return f"$ {float(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def _fmt_row_id(val) -> str:
+    if pd.isna(val) or val is None or val == "":
+        return ""
+    try:
+        return str(int(float(val)))
+    except (ValueError, TypeError):
+        return str(val).strip()
+
+
 def build_meus_ativos_table_html(unified_df: pd.DataFrame, hide_values: bool = False) -> str:
     """
-    Constrói a tabela HTML estilizada de 'Meus Ativos' (7 colunas), sem scroll lateral,
-    com badges de orientação (COMPRA/AGUARDE) e rodapé de total consolidado.
+    Constrói a tabela HTML estilizada e clicável de 'Meus Ativos' (com ícone ✏️ por linha),
+    sem scroll lateral, com badges de orientação (COMPRA/AGUARDE) e rodapé de total consolidado.
     """
     rows_html = []
     total_valor = 0.0
     total_peso = 0.0
 
     for _, row in unified_df.iterrows():
+        asset_id = escape_html(_fmt_row_id(row.get('id', '')))
         ativo_disp = escape_html(str(format_ticker_for_display(row['ticker'])))
         tipo_str = escape_html(str(row['Tipo']))
         currency = str(row.get('currency', 'BRL') or 'BRL')
@@ -80,7 +91,8 @@ def build_meus_ativos_table_html(unified_df: pd.DataFrame, hide_values: bool = F
             or_bg, or_color = "rgba(255, 255, 255, 0.08)", "#C9D1D9"
 
         rows_html.append(
-            f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<tr data-row-id="{asset_id}" title="Clique para ver detalhes ou editar {ativo_disp}" style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<td style="padding: 8px 6px; text-align: center; width: 38px;"><span class="cv-edit-btn">✏️</span></td>'
             f'<td style="padding: 9px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.84rem; white-space: nowrap;">{ativo_disp}</td>'
             f'<td style="padding: 9px 8px; text-align: center; white-space: nowrap;">'
             f'<span style="display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.06); color: #C9D1D9; font-size: 0.74rem; font-weight: 600;">{tipo_str}</span>'
@@ -105,6 +117,7 @@ def build_meus_ativos_table_html(unified_df: pd.DataFrame, hide_values: bool = F
         '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
         '<thead>'
         '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        '<th style="padding: 10px 6px; text-align: center; font-size: 0.72rem; color: #9E9E9E; width: 38px;">✏️</th>'
         '<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ativo</th>'
         '<th style="padding: 10px 8px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Tipo</th>'
         '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Quantidade</th>'
@@ -117,7 +130,7 @@ def build_meus_ativos_table_html(unified_df: pd.DataFrame, hide_values: bool = F
         f'<tbody>{"".join(rows_html)}</tbody>'
         '<tfoot>'
         '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
-        '<td style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.78rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
+        '<td colspan="2" style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.78rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
         f'<td colspan="3" style="padding: 10px 10px; text-align: left; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap;">{ativos_lbl}</td>'
         f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.88rem; white-space: nowrap;">{tot_val_fmt}</td>'
         '<td style="padding: 10px 8px;"></td>'
@@ -129,14 +142,134 @@ def build_meus_ativos_table_html(unified_df: pd.DataFrame, hide_values: bool = F
     )
 
 
+def build_performance_ativos_table_html(perf_raw_df: pd.DataFrame, hide_values: bool = False) -> str:
+    """
+    Constrói a tabela HTML estilizada e clicável de 'Performance de Ativos' (com ícone ✏️ por linha),
+    sem scroll lateral, com badges de retorno percentual e rodapé consolidado.
+    """
+    rows_html = []
+    tot_investido = 0.0
+    tot_atual = 0.0
+    tot_proventos = 0.0
+    tot_retorno = 0.0
+
+    for _, row in perf_raw_df.iterrows():
+        asset_id = escape_html(_fmt_row_id(row.get('id', '')))
+        ativo_disp = escape_html(str(format_ticker_for_display(row['Ativo'])))
+        v_inv = float(row['valor_investido'] or 0.0)
+        v_atu = float(row['valor_atual'] or 0.0)
+        v_prov = float(row['total_proventos'] or 0.0)
+        v_ret = float(row['retorno_total'] or 0.0)
+        v_ret_pct = float(row['retorno_pct'] or 0.0)
+        v_yoc = float(row['yoc_pct'] or 0.0)
+        v_dy = float(row['dy_pct'] or 0.0)
+
+        tot_investido += v_inv
+        tot_atual += v_atu
+        tot_proventos += v_prov
+        tot_retorno += v_ret
+
+        if hide_values:
+            inv_fmt = atu_fmt = prov_fmt = ret_fmt = "R$ ••••••"
+            ret_pct_fmt = yoc_fmt = dy_fmt = "••••••"
+            ret_color = "#9E9E9E"
+            badge_bg, badge_color, badge_txt = "rgba(255,255,255,0.06)", "#9E9E9E", "••••••"
+        else:
+            inv_fmt = format_brl(v_inv)
+            atu_fmt = format_brl(v_atu)
+            prov_fmt = format_brl(v_prov)
+            ret_fmt = format_brl(v_ret)
+            ret_pct_str = format_growth_pct(v_ret_pct, hide_values=False)
+            yoc_fmt = f"{v_yoc:,.2f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+            dy_fmt = f"{v_dy:,.2f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+
+            if v_ret > 0:
+                ret_color = "#00CC96"
+                badge_bg, badge_color, badge_txt = "rgba(0, 204, 150, 0.14)", "#00CC96", f"▲ {ret_pct_str}"
+            elif v_ret < 0:
+                ret_color = "#EF553B"
+                badge_bg, badge_color, badge_txt = "rgba(239, 85, 59, 0.14)", "#EF553B", f"▼ {ret_pct_str}"
+            else:
+                ret_color = "#C9D1D9"
+                badge_bg, badge_color, badge_txt = "rgba(255,255,255,0.06)", "#9E9E9E", ret_pct_str
+
+        rows_html.append(
+            f'<tr data-row-id="{asset_id}" title="Clique para ver detalhes ou editar {ativo_disp}" style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<td style="padding: 8px 6px; text-align: center; width: 36px;"><span class="cv-edit-btn">✏️</span></td>'
+            f'<td style="padding: 9px 8px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.82rem; white-space: nowrap;">{ativo_disp}</td>'
+            f'<td style="padding: 9px 8px; text-align: right; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap;">{inv_fmt}</td>'
+            f'<td style="padding: 9px 8px; text-align: right; font-weight: 600; color: #FFFFFF; font-size: 0.80rem; white-space: nowrap;">{atu_fmt}</td>'
+            f'<td style="padding: 9px 8px; text-align: right; color: #3d9df3; font-weight: 600; font-size: 0.80rem; white-space: nowrap;">{prov_fmt}</td>'
+            f'<td style="padding: 9px 8px; text-align: right; font-weight: 700; color: {ret_color}; font-size: 0.80rem; white-space: nowrap;">{ret_fmt}</td>'
+            f'<td style="padding: 9px 8px; text-align: right; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 2px 7px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 700; font-size: 0.72rem;">{badge_txt}</span>'
+            f'</td>'
+            f'<td style="padding: 9px 8px; text-align: right; color: #E6EDF3; font-size: 0.80rem; white-space: nowrap;">{yoc_fmt}</td>'
+            f'<td style="padding: 9px 8px; text-align: right; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap;">{dy_fmt}</td>'
+            f'</tr>'
+        )
+
+    tot_ret_pct = (tot_retorno / tot_investido * 100.0) if tot_investido > 0 else 0.0
+    tot_yoc_pct = (tot_proventos / tot_investido * 100.0) if tot_investido > 0 else 0.0
+
+    if hide_values:
+        t_inv_fmt = t_atu_fmt = t_prov_fmt = t_ret_fmt = "R$ ••••••"
+        t_ret_pct_fmt = t_yoc_fmt = "••••••"
+        t_ret_color = "#9E9E9E"
+    else:
+        t_inv_fmt = format_brl(tot_investido)
+        t_atu_fmt = format_brl(tot_atual)
+        t_prov_fmt = format_brl(tot_proventos)
+        t_ret_fmt = format_brl(tot_retorno)
+        t_ret_pct_fmt = format_growth_pct(tot_ret_pct, hide_values=False)
+        t_yoc_fmt = f"{tot_yoc_pct:,.2f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+        t_ret_color = "#00CC96" if tot_retorno >= 0 else "#EF553B"
+
+    return (
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-bottom: 10px;">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        '<th style="padding: 10px 6px; text-align: center; font-size: 0.72rem; color: #9E9E9E; width: 36px;">✏️</th>'
+        '<th style="padding: 10px 8px; text-align: center; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ativo</th>'
+        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Investido</th>'
+        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Atual</th>'
+        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Total Proventos</th>'
+        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Retorno Total</th>'
+        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Perc. Retorno</th>'
+        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Yield on Cost</th>'
+        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Dividend Yield</th>'
+        '</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '<tfoot>'
+        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        '<td colspan="2" style="padding: 10px 8px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap;">{t_inv_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.82rem; white-space: nowrap;">{t_atu_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.80rem; white-space: nowrap;">{t_prov_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: {t_ret_color}; font-size: 0.82rem; white-space: nowrap;">{t_ret_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: {t_ret_color}; font-size: 0.78rem; white-space: nowrap;">{t_ret_pct_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #E6EDF3; font-size: 0.78rem; white-space: nowrap;">{t_yoc_fmt}</td>'
+        '<td style="padding: 10px 8px; text-align: right; color: #9E9E9E; font-size: 0.76rem;">—</td>'
+        '</tr>'
+        '</tfoot>'
+        '</table>'
+        '</div>'
+    )
+
+
 def build_radar_ativos_table_html(
     radar_df: pd.DataFrame,
     show_usd: bool = False,
     hide_values: bool = False,
+    max_visible_rows: int = None,
 ) -> str:
     """
     Constrói a tabela HTML estilizada para os quadros 'Ativos no Brasil' e
     'Ativos nos Estados Unidos' do Radar de Oportunidades, destacando a Melhor Compra.
+    Quando `max_visible_rows` é informado (ex: 5), aplica scroll vertical com cabeçalho
+    e linha de Total fixos (sticky).
     """
     brl_col = "Valor em Real" if show_usd else "Valor do Ativo"
     rows_html = []
@@ -183,33 +316,45 @@ def build_radar_ativos_table_html(
     qtd = len(radar_df)
     qtd_lbl = "1 ativo" if qtd == 1 else f"{qtd} ativos"
 
+    has_vscroll = bool(max_visible_rows and max_visible_rows > 0)
+    if has_vscroll:
+        # ~38px cabeçalho + ~39px por linha visível + ~40px rodapé Total fixo
+        max_h_px = 38 + (int(max_visible_rows) * 39) + 40
+        wrap_overflow = f"max-height: {max_h_px}px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;"
+        th_sticky = "position: sticky; top: 0; z-index: 2; background: #141922; box-shadow: inset 0 -1px 0 rgba(255,255,255,0.10);"
+        tf_sticky = "position: sticky; bottom: 0; z-index: 2; background: #101d2d; box-shadow: inset 0 1px 0 rgba(61, 157, 243, 0.30);"
+    else:
+        wrap_overflow = "overflow: hidden;"
+        th_sticky = "background: rgba(255,255,255,0.05);"
+        tf_sticky = "background: rgba(61, 157, 243, 0.10);"
+
     usd_th = (
-        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor em Dólar</th>'
+        f'<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Valor em Dólar</th>'
         if show_usd else ""
     )
     usd_tf = (
-        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.84rem; white-space: nowrap;">{tot_usd_fmt}</td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.84rem; white-space: nowrap; {tf_sticky}">{tot_usd_fmt}</td>'
         if show_usd else ""
     )
 
     return (
-        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">'
+        f'<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; {wrap_overflow} background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">'
         '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
         '<thead>'
-        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
-        '<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ticker</th>'
-        f'<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">{brl_col}</th>'
+        '<tr style="border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        f'<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Ticker</th>'
+        f'<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">{brl_col}</th>'
         f'{usd_th}'
-        '<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Indicação de Compra</th>'
+        f'<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Indicação de Compra</th>'
         '</tr>'
         '</thead>'
         f'<tbody>{"".join(rows_html)}</tbody>'
         '<tfoot>'
-        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
-        '<td style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
-        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.84rem; white-space: nowrap;">{tot_brl_fmt}</td>'
+        '<tr style="border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        f'<td style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap; {tf_sticky}">Total</td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.84rem; white-space: nowrap; {tf_sticky}">{tot_brl_fmt}</td>'
         f'{usd_tf}'
-        f'<td style="padding: 10px 10px; text-align: center; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap;">{qtd_lbl}</td>'
+        f'<td style="padding: 10px 10px; text-align: center; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap; {tf_sticky}">{qtd_lbl}</td>'
         '</tr>'
         '</tfoot>'
         '</table>'
@@ -1194,32 +1339,19 @@ def render_visao_geral_view():
             if unified_df.empty:
                 st.info("Nenhum ativo ativo na carteira.")
             else:
-                st.markdown(
+                clicked_meus_id = render_clickable_table(
                     build_meus_ativos_table_html(unified_df, hide_values=is_hidden),
-                    unsafe_allow_html=True,
+                    key=f"meus_ativos_clickable_{st.session_state.table_key}",
                 )
-                det_counter = st.session_state.get("meus_ativos_det_counter", 0)
-                det_options = ["✏️ Selecionar Ativo para Ver Detalhes / Editar..."] + [
-                    f"{format_ticker_for_display(r['ticker'])} ({r['Tipo']})"
-                    for _, r in unified_df.iterrows()
-                ]
-                col_det_sel, _ = st.columns([0.45, 0.55])
-                with col_det_sel:
-                    sel_det = st.selectbox(
-                        "Detalhe do Ativo",
-                        det_options,
-                        label_visibility="collapsed",
-                        key=f"meus_ativos_sel_det_{det_counter}",
-                    )
-                if sel_det != det_options[0]:
-                    row_idx = det_options.index(sel_det) - 1
-                    asset_id = unified_df.iloc[row_idx]['id']
-                    asset_data = assets_df[assets_df['id'] == asset_id].iloc[0]
-                    st.session_state.meus_ativos_det_counter = det_counter + 1
-                    st.session_state.viewing_history = asset_data.to_dict()
-                    st.session_state.navigation_tab = "Detalhe do Ativo"
-                    st.session_state.scroll_to_top = True
-                    st.rerun()
+                if clicked_meus_id:
+                    matched_assets = assets_df[assets_df['id'].astype(str) == str(clicked_meus_id)]
+                    if not matched_assets.empty:
+                        asset_data = matched_assets.iloc[0]
+                        st.session_state.table_key = st.session_state.get('table_key', 0) + 1
+                        st.session_state.viewing_history = asset_data.to_dict()
+                        st.session_state.navigation_tab = "Detalhe do Ativo"
+                        st.session_state.scroll_to_top = True
+                        st.rerun()
 
         # --- ABA 2: PERFORMANCE E PROVENTOS ---
         with tab_performance_prov:
@@ -1270,65 +1402,35 @@ def render_visao_geral_view():
                     yoc_val = (total_proventos_val / total_investido_val * 100) if total_investido_val > 0 else 0.0
                     dy_val = dy_dict.get(ticker, 0.0)
                     
-                    def fmt_curr(val):
-                        if is_hidden: return "R$ ••••••"
-                        formatted = f"{val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-                        return f"R$ {formatted}"
-                        
-                    def fmt_pct(val):
-                        if is_hidden: return "••••••"
-                        return f"{val:,.2f}%".replace(".", ",")
-                        
-                    disp_ret_val = fmt_curr(retorno_total_val)
-                    disp_ret_pct = fmt_pct(retorno_total_pct)
-                    
                     perf_rows.append({
                         'id': asset_id,
                         'Ativo': u_row['ticker'],
-                        'Valor Investido': fmt_curr(total_investido_val),
-                        'Valor Atual': fmt_curr(total_ativo_val),
-                        'Total Proventos': fmt_curr(total_proventos_val),
-                        'Retorno Total': disp_ret_val,
-                        'Perc. de Retorno': disp_ret_pct,
-                        'Yeld On Cost': fmt_pct(yoc_val),
-                        'Dividend Yeld': fmt_pct(dy_val)
+                        'valor_investido': total_investido_val,
+                        'valor_atual': total_ativo_val,
+                        'total_proventos': total_proventos_val,
+                        'retorno_total': retorno_total_val,
+                        'retorno_pct': retorno_total_pct,
+                        'yoc_pct': yoc_val,
+                        'dy_pct': dy_val,
                     })
                     
             perf_df = pd.DataFrame(perf_rows)
             if perf_df.empty:
                 st.info("Nenhum ativo do tipo Ações, FIIs, Reits, Stocks ou ETF encontrado na carteira.")
             else:
-                display_perf = perf_df[['Ativo', 'Valor Investido', 'Valor Atual', 'Total Proventos', 'Retorno Total', 'Perc. de Retorno', 'Yeld On Cost', 'Dividend Yeld']].copy()
-                
-                def style_negative_cells(val):
-                    if isinstance(val, str) and '-' in val and '••••••' not in val:
-                        return 'color: #EF553B; font-weight: bold;'
-                    return ''
-
-                styled_perf_df = display_perf.style.map(style_negative_cells, subset=['Retorno Total', 'Perc. de Retorno']) \
-                                                   .set_properties(**{'text-align': 'center'}, subset=['Ativo']) \
-                                                   .set_properties(**{'text-align': 'right'}, subset=['Valor Investido', 'Valor Atual', 'Total Proventos', 'Retorno Total', 'Perc. de Retorno', 'Yeld On Cost', 'Dividend Yeld']) \
-                                                   .set_table_styles([dict(selector='th', props=[('text-align', 'center')])])
-
-                                                   
-                st.markdown('<div style="font-size: 0.85rem; color: #a1a1aa; margin-bottom: 5px; margin-left: 2px;">✏️</div>', unsafe_allow_html=True)
-                selected_perf = st.dataframe(
-                    styled_perf_df,
-                    hide_index=True,
-                    use_container_width=True,
-                    on_select="rerun",
-                    selection_mode="single-row",
-                    key=f"perf_df_{st.session_state.table_key}"
+                clicked_perf_id = render_clickable_table(
+                    build_performance_ativos_table_html(perf_df, hide_values=is_hidden),
+                    key=f"perf_ativos_clickable_{st.session_state.table_key}",
                 )
-                
-                if selected_perf.selection.rows:
-                    r_idx = selected_perf.selection.rows[0]
-                    target_id = perf_df.iloc[r_idx]['id']
-                    target_asset = assets_df[assets_df['id'] == target_id].iloc[0]
-                    st.session_state.viewing_history = target_asset.to_dict()
-                    st.session_state.navigation_tab = "Detalhe do Ativo"
-                    st.session_state.scroll_to_top = True
-                    st.rerun()
+                if clicked_perf_id:
+                    matched_perf = assets_df[assets_df['id'].astype(str) == str(clicked_perf_id)]
+                    if not matched_perf.empty:
+                        target_asset = matched_perf.iloc[0]
+                        st.session_state.table_key = st.session_state.get('table_key', 0) + 1
+                        st.session_state.viewing_history = target_asset.to_dict()
+                        st.session_state.navigation_tab = "Detalhe do Ativo"
+                        st.session_state.scroll_to_top = True
+                        st.rerun()
 
         # Botão Adicionar novo ativo
         st.markdown("")
@@ -1410,7 +1512,7 @@ def render_visao_geral_view():
                 </div>
                 """, unsafe_allow_html=True)
 
-        def show_radar_table(title, asset_types, df, user_targets, current_allocs_pct, show_usd=False, winner_info=None, priority_rank=None):
+        def show_radar_table(title, asset_types, df, user_targets, current_allocs_pct, show_usd=False, winner_info=None, priority_rank=None, max_visible_rows=None):
             st.markdown(f"<h3 style='text-align: center; color: #ffffff; font-size: 1.2rem; margin-bottom: 0.4rem;'>{title}</h3>", unsafe_allow_html=True)
 
             if winner_info:
@@ -1462,7 +1564,12 @@ def render_visao_geral_view():
                     radar_df['current_value_usd'] = radar_df.apply(calc_usd_val, axis=1)
 
                 st.markdown(
-                    build_radar_ativos_table_html(radar_df, show_usd=show_usd, hide_values=is_hidden),
+                    build_radar_ativos_table_html(
+                        radar_df,
+                        show_usd=show_usd,
+                        hide_values=is_hidden,
+                        max_visible_rows=max_visible_rows,
+                    ),
                     unsafe_allow_html=True,
                 )
             else:
@@ -1474,11 +1581,11 @@ def render_visao_geral_view():
         if has_us_assets:
             col_radar1, col_radar2 = st.columns(2)
             with col_radar1:
-                show_radar_table("Ativos no Brasil", br_types, assets_df, user_targets, current_allocs_pct, winner_info=br_winner, priority_rank=br_rank)
+                show_radar_table("Ativos no Brasil", br_types, assets_df, user_targets, current_allocs_pct, winner_info=br_winner, priority_rank=br_rank, max_visible_rows=5)
             with col_radar2:
                 show_radar_table("Ativos nos Estados Unidos", us_types, assets_df, user_targets, current_allocs_pct, show_usd=True, winner_info=us_winner, priority_rank=us_rank)
         else:
-            show_radar_table("Ativos no Brasil", br_types, assets_df, user_targets, current_allocs_pct, winner_info=br_winner, priority_rank=br_rank)
+            show_radar_table("Ativos no Brasil", br_types, assets_df, user_targets, current_allocs_pct, winner_info=br_winner, priority_rank=br_rank, max_visible_rows=5)
     
     
         # Gráficos

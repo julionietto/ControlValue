@@ -339,13 +339,14 @@ def test_build_geral_and_report_executivo_tables_html():
     import pandas as pd
     from views.geral import (
         build_meus_ativos_table_html,
+        build_performance_ativos_table_html,
         build_radar_ativos_table_html,
         build_salario_minimo_table_html,
     )
     from views.report_executivo import build_resumo_composicao_table_html
     from views.crescimento_patrimonial import build_crescimento_patrimonial_table_html
 
-    # 1. Meus Ativos
+    # 1. Meus Ativos (com clique na linha via data-row-id e botão ✏️)
     unified_df = pd.DataFrame([
         {
             "id": 1, "ticker": "BBAS3.SA", "Tipo": "Ações", "Quantidade": 1000.0,
@@ -360,6 +361,8 @@ def test_build_geral_and_report_executivo_tables_html():
     ])
     html_meus = build_meus_ativos_table_html(unified_df, hide_values=False)
     assert "\n    " not in html_meus
+    assert 'data-row-id="1"' in html_meus and 'data-row-id="2"' in html_meus
+    assert "cv-edit-btn" in html_meus
     assert "BBAS3" in html_meus and "AAPL" in html_meus
     assert "COMPRA" in html_meus and "AGUARDE" in html_meus
     assert "R$ 25.000,00" in html_meus
@@ -367,13 +370,40 @@ def test_build_geral_and_report_executivo_tables_html():
     assert "2 ativos" in html_meus
     assert "R$ 25.000,00" not in build_meus_ativos_table_html(unified_df, hide_values=True)
 
-    # 2. Radar Brasil & EUA
+    # 1b. Performance de Ativos (com clique na linha e rodapé consolidado)
+    perf_df = pd.DataFrame([
+        {
+            "id": 1, "Ativo": "BBAS3.SA", "valor_investido": 10000.0, "valor_atual": 12000.0,
+            "total_proventos": 1500.0, "retorno_total": 3500.0, "retorno_pct": 35.0,
+            "yoc_pct": 15.0, "dy_pct": 10.5,
+        },
+        {
+            "id": 2, "Ativo": "MGLU3.SA", "valor_investido": 5000.0, "valor_atual": 3000.0,
+            "total_proventos": 0.0, "retorno_total": -2000.0, "retorno_pct": -40.0,
+            "yoc_pct": 0.0, "dy_pct": 0.0,
+        },
+    ])
+    html_perf = build_performance_ativos_table_html(perf_df, hide_values=False)
+    assert "\n    " not in html_perf
+    assert 'data-row-id="1"' in html_perf and 'data-row-id="2"' in html_perf
+    assert "cv-edit-btn" in html_perf
+    assert "▲ +35,00%" in html_perf
+    assert "▼ -40,00%" in html_perf
+    assert "R$ 15.000,00" in html_perf  # Total investido
+    assert "R$ 1.500,00" in html_perf   # Total retorno / proventos
+    assert "R$ 15.000,00" not in build_performance_ativos_table_html(perf_df, hide_values=True)
+
+    # 2. Radar Brasil (com scroll vertical de 5 registros + Total fixo) & EUA
     radar_br = pd.DataFrame([
         {"ticker": "BBAS3.SA", "current_value": 10000.0, "Indicação de Compra": "Melhor Compra"},
         {"ticker": "PETR4.SA", "current_value": 20000.0, "Indicação de Compra": "Aguardar"},
     ])
-    html_r_br = build_radar_ativos_table_html(radar_br, show_usd=False, hide_values=False)
+    html_r_br = build_radar_ativos_table_html(radar_br, show_usd=False, hide_values=False, max_visible_rows=5)
     assert "\n    " not in html_r_br
+    assert "overflow-y: auto" in html_r_br
+    assert "max-height: 273px" in html_r_br
+    assert "position: sticky; top: 0;" in html_r_br
+    assert "position: sticky; bottom: 0;" in html_r_br
     assert "★ Melhor Compra" in html_r_br
     assert "R$ 30.000,00" in html_r_br
 
@@ -407,13 +437,15 @@ def test_build_geral_and_report_executivo_tables_html():
     assert "60,0%" in html_comp
     assert "100,0%" in html_comp
 
-    # 5. Histórico Anual de Valor Patrimonial
+    # 5. Histórico Anual de Valor Patrimonial (clicável)
     df_pat = pd.DataFrame([
         {"id": 2, "ano": 2026, "valor_final": 500000.0, "crescimento_pct": 25.0, "variacao_brl": 100000.0},
         {"id": 1, "ano": 2025, "valor_final": 400000.0, "crescimento_pct": None, "variacao_brl": None},
     ])
     html_pat = build_crescimento_patrimonial_table_html(df_pat, hide_values=False, current_year=2026)
     assert "\n    " not in html_pat
+    assert 'data-row-id="2"' in html_pat
+    assert "cv-edit-btn" in html_pat
     assert "● Atual" in html_pat
     assert "▲ +25,00%" in html_pat
     assert "+R$ 100.000,00" in html_pat

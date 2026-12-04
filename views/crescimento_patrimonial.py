@@ -7,6 +7,7 @@ import datetime
 
 import db
 from components.ui import render_top_header, create_card
+from components.clickable_table import render_clickable_table
 from utils.formatters import format_brl, escape_html, format_growth_pct
 
 
@@ -68,8 +69,15 @@ def build_crescimento_patrimonial_table_html(
                 sinal = "+" if var_f > 0 else ""
                 var_fmt = f"{sinal}{format_brl(var_f)}"
 
+        raw_id = row.get("id", "")
+        try:
+            row_id_str = "" if (pd.isna(raw_id) or raw_id == "") else str(int(float(raw_id)))
+        except (ValueError, TypeError):
+            row_id_str = str(raw_id).strip()
+
         rows_html.append(
-            f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<tr data-row-id="{escape_html(row_id_str)}" title="Clique para editar ou excluir o ano {ano_int}" style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<td style="padding: 9px 6px; text-align: center; width: 38px;"><span class="cv-edit-btn">✏️</span></td>'
             f'<td style="padding: 10px 12px; text-align: center; white-space: nowrap;">{ano_html}</td>'
             f'<td style="padding: 10px 12px; text-align: right; font-weight: 600; color: {val_color}; font-size: 0.86rem; white-space: nowrap;">{val_fmt}</td>'
             f'<td style="padding: 10px 12px; text-align: right; white-space: nowrap;">'
@@ -102,6 +110,7 @@ def build_crescimento_patrimonial_table_html(
         '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
         '<thead>'
         '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        '<th style="padding: 10px 6px; text-align: center; font-size: 0.72rem; color: #9E9E9E; width: 38px;">✏️</th>'
         '<th style="padding: 10px 12px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ano</th>'
         '<th style="padding: 10px 12px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Final (R$)</th>'
         '<th style="padding: 10px 12px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Crescimento (%)</th>'
@@ -111,7 +120,7 @@ def build_crescimento_patrimonial_table_html(
         f'<tbody>{"".join(rows_html)}</tbody>'
         '<tfoot>'
         '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
-        '<td style="padding: 10px 12px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap;">Resumo</td>'
+        '<td colspan="2" style="padding: 10px 12px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap;">Resumo</td>'
         f'<td style="padding: 10px 12px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.84rem; white-space: nowrap;">Pico: {pico_fmt}</td>'
         f'<td style="padding: 10px 12px; text-align: right; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap;">{anos_lbl}</td>'
         f'<td style="padding: 10px 12px; text-align: right; font-weight: 700; color: {diff_tot_color}; font-size: 0.84rem; white-space: nowrap;">{diff_tot_fmt}</td>'
@@ -559,32 +568,21 @@ def render_crescimento_patrimonial_view(show_header: bool = False):
         st.info("Nenhum registro patrimonial cadastrado até o momento. Clique em **➕ Adicionar Ano** para inserir o primeiro ano.")
     else:
         current_year = datetime.date.today().year
-        st.markdown(
-            build_crescimento_patrimonial_table_html(df_growth, hide_values=is_hidden, current_year=current_year),
-            unsafe_allow_html=True,
-        )
+        if 'patrimonio_grid_key' not in st.session_state:
+            st.session_state.patrimonio_grid_key = 0
+        grid_key = f"patrimonio_clickable_{st.session_state.patrimonio_grid_key}_{st.session_state.get('refresh_id', 0)}"
 
-        # Seletor compacto para edição/exclusão de qualquer ano registrado
-        edit_counter = st.session_state.get('patrimonio_edit_sel_counter', 0)
-        ano_options = ["✏️ Selecionar Ano para Editar/Excluir..."] + [
-            f"{int(r['ano'])} (Atual)" if int(r['ano']) == current_year else str(int(r['ano']))
-            for _, r in df_growth.iterrows()
-        ]
-        col_edit_sel, _ = st.columns([0.42, 0.58])
-        with col_edit_sel:
-            selected_ano_opt = st.selectbox(
-                "Editar Ano Patrimonial",
-                ano_options,
-                label_visibility="collapsed",
-                key=f"patrimonio_sel_edit_{edit_counter}",
-            )
-        if selected_ano_opt != ano_options[0]:
-            sel_idx = ano_options.index(selected_ano_opt) - 1
-            clicked_row = df_growth.iloc[sel_idx]
-            st.session_state.selected_patrimonio_id = int(clicked_row['id'])
-            st.session_state.trigger_dialog_editar_patrimonio = True
-            st.session_state.patrimonio_edit_sel_counter = edit_counter + 1
-            st.rerun()
+        clicked_pat_id = render_clickable_table(
+            build_crescimento_patrimonial_table_html(df_growth, hide_values=is_hidden, current_year=current_year),
+            key=grid_key,
+        )
+        if clicked_pat_id:
+            matched_pat = df_growth[df_growth['id'].astype(str) == str(clicked_pat_id)]
+            if not matched_pat.empty:
+                st.session_state.selected_patrimonio_id = int(matched_pat.iloc[0]['id'])
+                st.session_state.trigger_dialog_editar_patrimonio = True
+                st.session_state.patrimonio_grid_key = st.session_state.get('patrimonio_grid_key', 0) + 1
+                st.rerun()
 
     st.markdown("---")
 
