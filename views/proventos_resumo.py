@@ -48,7 +48,7 @@ def build_consolidado_anual_table_html(resumo_df: pd.DataFrame, hide_values: boo
     for _, row in resumo_df.iterrows():
         ano_str = escape_html(str(row['Ano']))
         cells = [
-            f'<td style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.88rem; white-space: nowrap;">{ano_str}</td>'
+            f'<td style="padding: 9px 6px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.80rem; white-space: nowrap;">{ano_str}</td>'
         ]
 
         for m in meses_cols:
@@ -57,14 +57,14 @@ def build_consolidado_anual_table_html(resumo_df: pd.DataFrame, hide_values: boo
             is_record_month = (not hide_values and m_val == global_max_val and global_max_val > 0)
             if is_record_month:
                 cells.append(
-                    f'<td style="padding: 10px 8px; text-align: right; white-space: nowrap;">'
-                    f'<span style="display: inline-block; padding: 2px 6px; border-radius: 6px; background: rgba(0, 204, 150, 0.14); color: #00CC96; font-weight: 700; font-size: 0.84rem;">{m_fmt}</span>'
+                    f'<td style="padding: 9px 4px; text-align: right; white-space: nowrap;">'
+                    f'<span style="display: inline-block; padding: 2px 5px; border-radius: 6px; background: rgba(0, 204, 150, 0.14); color: #00CC96; font-weight: 700; font-size: 0.76rem;">{m_fmt}</span>'
                     f'</td>'
                 )
             else:
                 m_color = "#6E7681" if (not hide_values and m_val == 0.0) else "#E6EDF3"
                 cells.append(
-                    f'<td style="padding: 10px 8px; text-align: right; color: {m_color}; font-size: 0.84rem; white-space: nowrap;">{m_fmt}</td>'
+                    f'<td style="padding: 9px 5px; text-align: right; color: {m_color}; font-size: 0.76rem; white-space: nowrap;">{m_fmt}</td>'
                 )
 
         mensal_fmt = _fmt_provento_num(row['Valor Mensal'], hide_values=hide_values)
@@ -82,14 +82,14 @@ def build_consolidado_anual_table_html(resumo_df: pd.DataFrame, hide_values: boo
             badge_bg, badge_color, badge_text = "rgba(255, 255, 255, 0.06)", "#9E9E9E", cresc_fmt
 
         cells.append(
-            f'<td style="padding: 10px 10px; text-align: right; font-weight: 600; color: #00CC96; font-size: 0.86rem; white-space: nowrap; border-left: 1px solid rgba(255,255,255,0.06);">{mensal_fmt}</td>'
+            f'<td style="padding: 9px 6px; text-align: right; font-weight: 600; color: #00CC96; font-size: 0.78rem; white-space: nowrap; border-left: 1px solid rgba(255,255,255,0.06);">{mensal_fmt}</td>'
         )
         cells.append(
-            f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.88rem; white-space: nowrap;">{anual_fmt}</td>'
+            f'<td style="padding: 9px 6px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.80rem; white-space: nowrap;">{anual_fmt}</td>'
         )
         cells.append(
-            f'<td style="padding: 10px 10px; text-align: right; white-space: nowrap;">'
-            f'<span style="display: inline-block; padding: 3px 8px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 600; font-size: 0.80rem;">{badge_text}</span>'
+            f'<td style="padding: 9px 6px; text-align: right; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 2px 6px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 600; font-size: 0.72rem;">{badge_text}</span>'
             f'</td>'
         )
 
@@ -97,12 +97,12 @@ def build_consolidado_anual_table_html(resumo_df: pd.DataFrame, hide_values: boo
 
     # Linha de totais acumulados por mês e total geral anual
     footer_cells = [
-        '<td style="padding: 11px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.82rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
+        '<td style="padding: 10px 6px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.75rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
     ]
     for m in meses_cols:
         col_sum = float(resumo_df[m].sum()) if not resumo_df.empty else 0.0
         footer_cells.append(
-            f'<td style="padding: 11px 8px; text-align: right; font-weight: 600; color: #C9D1D9; font-size: 0.82rem; white-space: nowrap;">{_fmt_provento_num(col_sum, hide_values=hide_values)}</td>'
+            f'<td style="padding: 10px 5px; text-align: right; font-weight: 600; color: #C9D1D9; font-size: 0.74rem; white-space: nowrap;">{_fmt_provento_num(col_sum, hide_values=hide_values)}</td>'
         )
 
     total_anual = float(resumo_df['Valor Anual'].sum()) if not resumo_df.empty else 0.0
@@ -110,34 +110,34 @@ def build_consolidado_anual_table_html(resumo_df: pd.DataFrame, hide_values: boo
     anos_lbl = "1 ano" if qtd_anos == 1 else f"{qtd_anos} anos"
 
     footer_cells.append(
-        '<td style="padding: 11px 10px; text-align: right; color: #9E9E9E; font-size: 0.82rem; border-left: 1px solid rgba(255,255,255,0.08);">—</td>'
+        '<td style="padding: 10px 6px; text-align: right; color: #9E9E9E; font-size: 0.75rem; border-left: 1px solid rgba(255,255,255,0.08);">—</td>'
     )
     footer_cells.append(
-        f'<td style="padding: 11px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.90rem; white-space: nowrap;">{_fmt_provento_num(total_anual, hide_values=hide_values)}</td>'
+        f'<td style="padding: 10px 6px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.80rem; white-space: nowrap;">{_fmt_provento_num(total_anual, hide_values=hide_values)}</td>'
     )
     footer_cells.append(
-        f'<td style="padding: 11px 10px; text-align: right; font-size: 0.80rem; color: #9E9E9E; white-space: nowrap;">{anos_lbl}</td>'
+        f'<td style="padding: 10px 6px; text-align: right; font-size: 0.74rem; color: #9E9E9E; white-space: nowrap;">{anos_lbl}</td>'
     )
 
     header_cells = [
-        '<th style="padding: 11px 10px; text-align: center; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ano</th>'
+        '<th style="padding: 10px 6px; text-align: center; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ano</th>'
     ]
     for m in meses_cols:
         header_cells.append(
-            f'<th style="padding: 11px 8px; text-align: right; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">{m}</th>'
+            f'<th style="padding: 10px 5px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">{m}</th>'
         )
     header_cells.append(
-        '<th style="padding: 11px 10px; text-align: right; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; border-left: 1px solid rgba(255,255,255,0.08);">Valor Mensal</th>'
+        '<th style="padding: 10px 6px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; border-left: 1px solid rgba(255,255,255,0.08);">Valor Mensal</th>'
     )
     header_cells.append(
-        '<th style="padding: 11px 10px; text-align: right; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Anual</th>'
+        '<th style="padding: 10px 6px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Anual</th>'
     )
     header_cells.append(
-        '<th style="padding: 11px 10px; text-align: right; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Cresc %</th>'
+        '<th style="padding: 10px 6px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Cresc %</th>'
     )
 
     return (
-        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow-x: auto; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">'
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">'
         '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
         '<thead>'
         f'<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">{"".join(header_cells)}</tr>'
