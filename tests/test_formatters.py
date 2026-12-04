@@ -453,6 +453,23 @@ def test_build_geral_and_report_executivo_tables_html():
     assert "R$ 500.000,00" not in build_crescimento_patrimonial_table_html(df_pat, hide_values=True, current_year=2026)
 
 
+def test_clickable_table_lazy_registration_and_fallback():
+    from streamlit.testing.v1 import AppTest
+
+    code = """
+import streamlit as st
+from components.clickable_table import render_clickable_table
+
+html = '<div><table><tr data-row-id="10"><td>BBAS3</td></tr></table></div>'
+clicked = render_clickable_table(html, key="test_clickable_1")
+st.write("CLICKED:", clicked)
+"""
+    at = AppTest.from_string(code, default_timeout=25)
+    at.run()
+    assert len(at.exception) == 0
+    assert any("BBAS3" in m.value for m in at.markdown)
+
+
 def test_empty_unified_df_columns():
     import pandas as pd
     from utils.formatters import format_ticker_for_display

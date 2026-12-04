@@ -1,6 +1,8 @@
 # pyrefly: ignore[missing-import]
-from typing import Optional
+from typing import Any, Callable, Optional
 import streamlit as st  # type: ignore
+
+_COMPONENT_NAME = "cv_clickable_html_table"
 
 _CLICKABLE_TABLE_CSS = """
 .cv-tbl-wrap {
@@ -62,12 +64,57 @@ export default function(component) {
 }
 """
 
-_clickable_table_renderer = st.components.v2.component(
-    "cv_clickable_html_table",
-    css=_CLICKABLE_TABLE_CSS,
-    js=_CLICKABLE_TABLE_JS,
-    isolate_styles=True,
-)
+_cached_registry_id: Optional[int] = None
+_cached_renderer: Optional[Callable[..., Any]] = None
+
+
+def _get_clickable_table_renderer() -> Optional[Callable[..., Any]]:
+    """
+    Registra o componente v2 de forma lazy no Runtime ativo do Streamlit, evitando
+    que um import antecipado (ou reinício do Runtime no Streamlit Cloud) deixe o
+    componente fora do `bidi_component_registry` atual.
+    """
+    global _cached_registry_id, _cached_renderer
+
+    if not hasattr(st, "components") or not hasattr(st.components, "v2"):
+        return None
+
+    try:
+        from streamlit.runtime import Runtime
+
+        if not Runtime.exists():
+            return None
+
+        registry = Runtime.instance().bidi_component_registry
+        reg_id = id(registry)
+
+        # Verifica se já temos renderer válido vinculado ao registry atual
+        existing_def = registry.get(_COMPONENT_NAME)
+        if (
+            _cached_renderer is not None
+            and _cached_registry_id == reg_id
+            and existing_def is not None
+            and isinstance(getattr(existing_def, "js_content", None), str)
+        ):
+            return _cached_renderer
+
+        renderer = st.components.v2.component(
+            _COMPONENT_NAME,
+            css=_CLICKABLE_TABLE_CSS,
+            js=_CLICKABLE_TABLE_JS,
+            isolate_styles=True,
+        )
+
+        # Confirma que o registro efetivamente criou uma definição com js_content string
+        registered_def = registry.get(_COMPONENT_NAME)
+        if registered_def is None or not isinstance(getattr(registered_def, "js_content", None), str):
+            return None
+
+        _cached_registry_id = reg_id
+        _cached_renderer = renderer
+        return renderer
+    except Exception:
+        return None
 
 
 def render_clickable_table(html: str, key: str) -> Optional[str]:
@@ -75,13 +122,24 @@ def render_clickable_table(html: str, key: str) -> Optional[str]:
     Renderiza uma tabela HTML estilizada com suporte nativo a clique em linhas
     (qualquer `<tr data-row-id="...">`) via Streamlit Components v2, sem recarregar
     a página e sem perder o `st.session_state`.
+    Em caso de indisponibilidade do runtime v2, faz fallback seguro para `st.markdown`.
     Retorna o `data-row-id` clicado (string) ou `None`.
     """
-    result = _clickable_table_renderer(
-        data=html,
-        key=key,
-        on_clicked_change=lambda: None,
-    )
+    renderer = _get_clickable_table_renderer()
+    if renderer is None:
+        st.markdown(html, unsafe_allow_html=True)
+        return None
+
+    try:
+        result = renderer(
+            data=html,
+            key=key,
+            on_clicked_change=lambda: None,
+        )
+    except Exception:
+        st.markdown(html, unsafe_allow_html=True)
+        return None
+
     if result is None:
         return None
     clicked_val = getattr(result, "clicked", None)

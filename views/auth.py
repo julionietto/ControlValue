@@ -168,7 +168,7 @@ def render_auth_view():
                 # Resolve o caminho da imagem de forma robusta
                 logo_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "images", "logoControlValue.png")
                 if os.path.exists(logo_path):
-                    st.image(logo_path, use_container_width=True)
+                    st.image(logo_path, width="stretch")
                 else:
                     st.error(f"Logo não encontrado em: {logo_path}")
                 
