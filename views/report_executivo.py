@@ -5,8 +5,79 @@ import pandas as pd  # type: ignore
 import plotly.express as px  # type: ignore
 import plotly.graph_objects as go  # type: ignore
 from components.ui import create_card
+from utils.formatters import format_brl, escape_html
 import executive_report_service as exec_svc
 import db
+
+
+def build_resumo_composicao_table_html(summary_df: pd.DataFrame, hide_values: bool = False) -> str:
+    """
+    Constrói a tabela HTML estilizada 'Resumo da Composição' na aba
+    'Alocação & Matriz de Aderência' do Report Executivo, sem scroll lateral.
+    """
+    df = summary_df.copy()
+    if not df.empty and 'Total (R$)' in df.columns:
+        df = df.sort_values(by='Total (R$)', ascending=False).reset_index(drop=True)
+
+    total_val = float(df['Total (R$)'].sum()) if not df.empty else 0.0
+    total_ativos = int(df['Nº Ativos'].sum()) if not df.empty else 0
+    max_val = float(df['Total (R$)'].max()) if not df.empty else 0.0
+    rows_html = []
+
+    for _, row in df.iterrows():
+        classe_str = escape_html(str(row['Classe']))
+        val_num = float(row['Total (R$)'] or 0.0)
+        qtd_num = int(row['Nº Ativos'] or 0)
+        peso_num = float(row['Peso (%)'] or 0.0)
+
+        val_fmt = "R$ ••••••" if hide_values else format_brl(val_num)
+        peso_fmt = "••••••" if hide_values else f"{peso_num:,.1f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+        is_top = (not hide_values and val_num == max_val and max_val > 0 and len(df) > 1)
+        val_color = "#00CC96" if is_top else "#E6EDF3"
+
+        if hide_values:
+            badge_bg, badge_color = "rgba(255,255,255,0.06)", "#9E9E9E"
+        elif is_top:
+            badge_bg, badge_color = "rgba(0, 204, 150, 0.14)", "#00CC96"
+        else:
+            badge_bg, badge_color = "rgba(61, 157, 243, 0.14)", "#3d9df3"
+
+        rows_html.append(
+            f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<td style="padding: 9px 10px; text-align: left; font-weight: 700; color: #FFFFFF; font-size: 0.82rem; white-space: nowrap;">{classe_str}</td>'
+            f'<td style="padding: 9px 10px; text-align: right; font-weight: 600; color: {val_color}; font-size: 0.82rem; white-space: nowrap;">{val_fmt}</td>'
+            f'<td style="padding: 9px 8px; text-align: center; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap;">{qtd_num}</td>'
+            f'<td style="padding: 9px 10px; text-align: right; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 2px 8px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 700; font-size: 0.74rem;">{peso_fmt}</span>'
+            f'</td></tr>'
+        )
+
+    tot_val_fmt = "R$ ••••••" if hide_values else format_brl(total_val)
+    tot_peso_fmt = "••••••" if hide_values else "100,0%"
+
+    return (
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-top: 6px;">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        '<th style="padding: 10px 10px; text-align: left; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Classe</th>'
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Total (R$)</th>'
+        '<th style="padding: 10px 8px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ativos</th>'
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Peso %</th>'
+        '</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '<tfoot>'
+        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        '<td style="padding: 10px 10px; text-align: left; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.84rem; white-space: nowrap;">{tot_val_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: center; font-weight: 700; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap;">{total_ativos}</td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #C9D1D9; font-size: 0.76rem; white-space: nowrap;">{tot_peso_fmt}</td>'
+        '</tr>'
+        '</tfoot>'
+        '</table>'
+        '</div>'
+    )
 
 @st.dialog("📄 Report Executivo Inteligente & Panorama Macroeconômico", width="large", dismissible=False)
 def dialog_report_executivo():
@@ -111,9 +182,13 @@ def dialog_report_executivo():
                     total_val=('current_value', 'sum'),
                     qtd_ativos=('id', 'count')
                 ).reset_index()
-                summary_df['peso_%'] = summary_df['total_val'] / total_atual * 100
+                summary_df['peso_%'] = (summary_df['total_val'] / total_atual * 100) if total_atual > 0 else 0.0
                 summary_df.columns = ["Classe", "Total (R$)", "Nº Ativos", "Peso (%)"]
-                st.dataframe(summary_df.style.format({"Total (R$)": "R$ {:,.2f}", "Peso (%)": "{:.1f}%"}), hide_index=True, use_container_width=True)
+                hide_vals = st.session_state.get('hide_values', False)
+                st.markdown(
+                    build_resumo_composicao_table_html(summary_df, hide_values=hide_vals),
+                    unsafe_allow_html=True,
+                )
 
     # -----------------------------
     # TAB 2: CRESCIMENTO PATRIMONIAL

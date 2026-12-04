@@ -7,7 +7,119 @@ import datetime
 
 import db
 from components.ui import render_top_header, create_card
-from utils.formatters import format_brl, escape_html
+from utils.formatters import format_brl, escape_html, format_growth_pct
+
+
+def build_crescimento_patrimonial_table_html(
+    df_growth: pd.DataFrame,
+    hide_values: bool = False,
+    current_year: int = None,
+) -> str:
+    """
+    Constrói a tabela HTML estilizada 'Histórico Anual de Valor Patrimonial'
+    (4 colunas), sem barra de rolagem lateral, com badge de ano atual,
+    pílulas de crescimento %, destaque no pico histórico e rodapé de resumo.
+    """
+    curr_y = current_year if current_year is not None else datetime.date.today().year
+    max_val = float(df_growth['valor_final'].max()) if not df_growth.empty else 0.0
+    rows_html = []
+
+    for _, row in df_growth.iterrows():
+        ano_int = int(row['ano'])
+        val_num = float(row['valor_final'] or 0.0)
+        pct_raw = row.get('crescimento_pct')
+        var_raw = row.get('variacao_brl')
+
+        if ano_int == curr_y:
+            ano_html = (
+                f'<span style="font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.86rem;">{ano_int}</span>'
+                f' <span style="display: inline-block; padding: 1px 7px; border-radius: 999px; background: rgba(0, 204, 150, 0.16); color: #00CC96; font-weight: 700; font-size: 0.68rem; vertical-align: middle;">● Atual</span>'
+            )
+        else:
+            ano_html = f'<span style="font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.86rem;">{ano_int}</span>'
+
+        is_peak = (not hide_values and val_num == max_val and max_val > 0 and len(df_growth) > 1)
+        val_color = "#00CC96" if is_peak else "#E6EDF3"
+        val_fmt = "R$ ••••••" if hide_values else format_brl(val_num)
+
+        if hide_values:
+            badge_bg, badge_color, badge_txt = "rgba(255,255,255,0.06)", "#9E9E9E", "••••••"
+            var_color, var_fmt = "#9E9E9E", "R$ ••••••"
+        elif pd.isna(pct_raw) or pct_raw is None:
+            badge_bg, badge_color, badge_txt = "rgba(255,255,255,0.06)", "#9E9E9E", "—"
+            var_color, var_fmt = "#9E9E9E", "—"
+        else:
+            pct_f = float(pct_raw)
+            pct_str = format_growth_pct(pct_f, hide_values=False)
+            if pct_f > 0:
+                badge_bg, badge_color, badge_txt = "rgba(0, 204, 150, 0.14)", "#00CC96", f"▲ {pct_str}"
+                var_color = "#00CC96"
+            elif pct_f < 0:
+                badge_bg, badge_color, badge_txt = "rgba(239, 85, 59, 0.14)", "#EF553B", f"▼ {pct_str}"
+                var_color = "#EF553B"
+            else:
+                badge_bg, badge_color, badge_txt = "rgba(255,255,255,0.06)", "#9E9E9E", pct_str
+                var_color = "#C9D1D9"
+
+            if pd.isna(var_raw) or var_raw is None:
+                var_fmt = "—"
+            else:
+                var_f = float(var_raw)
+                sinal = "+" if var_f > 0 else ""
+                var_fmt = f"{sinal}{format_brl(var_f)}"
+
+        rows_html.append(
+            f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<td style="padding: 10px 12px; text-align: center; white-space: nowrap;">{ano_html}</td>'
+            f'<td style="padding: 10px 12px; text-align: right; font-weight: 600; color: {val_color}; font-size: 0.86rem; white-space: nowrap;">{val_fmt}</td>'
+            f'<td style="padding: 10px 12px; text-align: right; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 2px 9px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 700; font-size: 0.78rem;">{badge_txt}</span>'
+            f'</td>'
+            f'<td style="padding: 10px 12px; text-align: right; font-weight: 600; color: {var_color}; font-size: 0.84rem; white-space: nowrap;">{var_fmt}</td>'
+            f'</tr>'
+        )
+
+    qtd_anos = len(df_growth)
+    anos_lbl = "1 ano" if qtd_anos == 1 else f"{qtd_anos} anos"
+    pico_fmt = "R$ ••••••" if hide_values else format_brl(max_val)
+
+    # Evolução acumulada (mais recente - mais antigo)
+    if qtd_anos >= 2 and not hide_values:
+        df_chrono = df_growth.sort_values('ano', ascending=True)
+        diff_total = float(df_chrono.iloc[-1]['valor_final']) - float(df_chrono.iloc[0]['valor_final'])
+        sinal_t = "+" if diff_total > 0 else ""
+        diff_tot_fmt = f"{sinal_t}{format_brl(diff_total)}"
+        diff_tot_color = "#00CC96" if diff_total >= 0 else "#EF553B"
+    elif hide_values:
+        diff_tot_fmt = "R$ ••••••"
+        diff_tot_color = "#9E9E9E"
+    else:
+        diff_tot_fmt = "—"
+        diff_tot_color = "#9E9E9E"
+
+    return (
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-bottom: 10px;">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        '<th style="padding: 10px 12px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ano</th>'
+        '<th style="padding: 10px 12px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Final (R$)</th>'
+        '<th style="padding: 10px 12px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Crescimento (%)</th>'
+        '<th style="padding: 10px 12px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Variação Anual (R$)</th>'
+        '</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '<tfoot>'
+        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        '<td style="padding: 10px 12px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap;">Resumo</td>'
+        f'<td style="padding: 10px 12px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.84rem; white-space: nowrap;">Pico: {pico_fmt}</td>'
+        f'<td style="padding: 10px 12px; text-align: right; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap;">{anos_lbl}</td>'
+        f'<td style="padding: 10px 12px; text-align: right; font-weight: 700; color: {diff_tot_color}; font-size: 0.84rem; white-space: nowrap;">{diff_tot_fmt}</td>'
+        '</tr>'
+        '</tfoot>'
+        '</table>'
+        '</div>'
+    )
 
 
 def get_current_portfolio_balance(user_id):
@@ -446,92 +558,33 @@ def render_crescimento_patrimonial_view(show_header: bool = False):
     if df_growth.empty:
         st.info("Nenhum registro patrimonial cadastrado até o momento. Clique em **➕ Adicionar Ano** para inserir o primeiro ano.")
     else:
-        # Prepara DataFrame para exibição formatada
-        display_df = df_growth.copy()
         current_year = datetime.date.today().year
-
-        def format_pct_display(val):
-            if is_hidden: return "••••••"
-            if pd.isna(val) or val is None:
-                return "—"
-            sinal = "+" if val >= 0 else ""
-            return f"{sinal}{val:,.2f}%".replace(".", ",")
-
-        def format_var_display(val):
-            if is_hidden: return "••••••"
-            if pd.isna(val) or val is None:
-                return "—"
-            sinal = "+" if val >= 0 else ""
-            return f"{sinal}{format_brl(val)}"
-
-        def format_val_display(val):
-            if is_hidden: return "R$ ••••••"
-            return format_brl(val)
-
-        def format_ano_display(val):
-            ano_int = int(val)
-            if ano_int == current_year:
-                return f"{ano_int} 🟢 Atual"
-            return f"{ano_int}"
-
-        display_df['Ano'] = display_df['ano'].apply(format_ano_display)
-        display_df['Valor Final'] = display_df['valor_final'].apply(format_val_display)
-        display_df['Crescimento (%)'] = display_df['crescimento_pct'].apply(format_pct_display)
-        display_df['Variação (R$)'] = display_df['variacao_brl'].apply(format_var_display)
-
-        # Seleção de colunas para exibição (incluindo crescimento_pct para coloração sem conflito de shape)
-        cols_show = ['id', 'Ano', 'Valor Final', 'Crescimento (%)', 'Variação (R$)', 'crescimento_pct']
-        table_df = display_df[cols_show].copy()
-
-        # Estilização condicional de cores para crescimento positivo/negativo
-        def style_growth(row):
-            pct_raw = row.get('crescimento_pct')
-            color = ''
-            if pd.notna(pct_raw) and pct_raw is not None:
-                color = "color: #00CC96; font-weight: bold;" if pct_raw >= 0 else "color: #EF553B; font-weight: bold;"
-            target_cols = ['Crescimento (%)', 'Variação (R$)']
-            return [color if col in target_cols else '' for col in row.index]
-
-        styled_table = table_df.style \
-            .apply(style_growth, axis=1) \
-            .set_properties(**{'text-align': 'center'}, subset=['Ano']) \
-            .set_properties(**{'text-align': 'right'}, subset=['Valor Final', 'Crescimento (%)', 'Variação (R$)'])
-
-        col_cfg = {
-            "id": None,  # Oculta ID técnico
-            "crescimento_pct": None,  # Oculta coluna técnica de cálculo
-            "Ano": st.column_config.TextColumn("Ano", width="small"),
-            "Valor Final": st.column_config.TextColumn("Valor Final (R$)", width="medium"),
-            "Crescimento (%)": st.column_config.TextColumn("Crescimento de um Ano para Outro", width="medium"),
-            "Variação (R$)": st.column_config.TextColumn("Variação Anual (R$)", width="medium")
-        }
-
-        # Chave dinâmica para desmarcar a seleção ao fechar
-        if 'patrimonio_grid_key' not in st.session_state:
-            st.session_state.patrimonio_grid_key = 0
-
-        grid_key = f"patrimonio_grid_{st.session_state.patrimonio_grid_key}_{st.session_state.get('refresh_id', 0)}"
-
-        selected_table = st.dataframe(
-            styled_table,
-            use_container_width=True,
-            hide_index=True,
-            selection_mode="single-row",
-            on_select="rerun",
-            column_config=col_cfg,
-            key=grid_key
+        st.markdown(
+            build_crescimento_patrimonial_table_html(df_growth, hide_values=is_hidden, current_year=current_year),
+            unsafe_allow_html=True,
         )
 
-        # Captura clique na linha / checkbox para abrir imediatamente a edição
-        if selected_table and selected_table.selection and selected_table.selection.rows:
-            sel_idx = selected_table.selection.rows[0]
-            if sel_idx < len(df_growth):
-                clicked_row = df_growth.iloc[sel_idx]
-                st.session_state.selected_patrimonio_id = int(clicked_row['id'])
-                st.session_state.trigger_dialog_editar_patrimonio = True
-                # Desmarca a linha para que ao fechar nenhuma linha permaneça selecionada
-                st.session_state.patrimonio_grid_key = st.session_state.get('patrimonio_grid_key', 0) + 1
-                st.rerun()
+        # Seletor compacto para edição/exclusão de qualquer ano registrado
+        edit_counter = st.session_state.get('patrimonio_edit_sel_counter', 0)
+        ano_options = ["✏️ Selecionar Ano para Editar/Excluir..."] + [
+            f"{int(r['ano'])} (Atual)" if int(r['ano']) == current_year else str(int(r['ano']))
+            for _, r in df_growth.iterrows()
+        ]
+        col_edit_sel, _ = st.columns([0.42, 0.58])
+        with col_edit_sel:
+            selected_ano_opt = st.selectbox(
+                "Editar Ano Patrimonial",
+                ano_options,
+                label_visibility="collapsed",
+                key=f"patrimonio_sel_edit_{edit_counter}",
+            )
+        if selected_ano_opt != ano_options[0]:
+            sel_idx = ano_options.index(selected_ano_opt) - 1
+            clicked_row = df_growth.iloc[sel_idx]
+            st.session_state.selected_patrimonio_id = int(clicked_row['id'])
+            st.session_state.trigger_dialog_editar_patrimonio = True
+            st.session_state.patrimonio_edit_sel_counter = edit_counter + 1
+            st.rerun()
 
     st.markdown("---")
 

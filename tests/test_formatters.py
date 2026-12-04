@@ -335,6 +335,92 @@ def test_build_historico_mensal_table_html():
     assert "••••••" in html_hidden
 
 
+def test_build_geral_and_report_executivo_tables_html():
+    import pandas as pd
+    from views.geral import (
+        build_meus_ativos_table_html,
+        build_radar_ativos_table_html,
+        build_salario_minimo_table_html,
+    )
+    from views.report_executivo import build_resumo_composicao_table_html
+    from views.crescimento_patrimonial import build_crescimento_patrimonial_table_html
+
+    # 1. Meus Ativos
+    unified_df = pd.DataFrame([
+        {
+            "id": 1, "ticker": "BBAS3.SA", "Tipo": "Ações", "Quantidade": 1000.0,
+            "Cotação Atual": 16.50, "Valor atualizado": 16500.0, "Orientação": "COMPRA",
+            "Peso %": 66.0, "currency": "BRL",
+        },
+        {
+            "id": 2, "ticker": "AAPL", "Tipo": "Stocks", "Quantidade": 10.0,
+            "Cotação Atual": 170.0, "Valor atualizado": 8500.0, "Orientação": "AGUARDE",
+            "Peso %": 34.0, "currency": "USD",
+        },
+    ])
+    html_meus = build_meus_ativos_table_html(unified_df, hide_values=False)
+    assert "\n    " not in html_meus
+    assert "BBAS3" in html_meus and "AAPL" in html_meus
+    assert "COMPRA" in html_meus and "AGUARDE" in html_meus
+    assert "R$ 25.000,00" in html_meus
+    assert "$ 170,00" in html_meus
+    assert "2 ativos" in html_meus
+    assert "R$ 25.000,00" not in build_meus_ativos_table_html(unified_df, hide_values=True)
+
+    # 2. Radar Brasil & EUA
+    radar_br = pd.DataFrame([
+        {"ticker": "BBAS3.SA", "current_value": 10000.0, "Indicação de Compra": "Melhor Compra"},
+        {"ticker": "PETR4.SA", "current_value": 20000.0, "Indicação de Compra": "Aguardar"},
+    ])
+    html_r_br = build_radar_ativos_table_html(radar_br, show_usd=False, hide_values=False)
+    assert "\n    " not in html_r_br
+    assert "★ Melhor Compra" in html_r_br
+    assert "R$ 30.000,00" in html_r_br
+
+    radar_us = pd.DataFrame([
+        {"ticker": "O", "current_value": 15000.0, "current_value_usd": 3000.0, "Indicação de Compra": "Melhor Compra"},
+    ])
+    html_r_us = build_radar_ativos_table_html(radar_us, show_usd=True, hide_values=False)
+    assert "\n    " not in html_r_us
+    assert "Valor em Dólar" in html_r_us
+    assert "$ 3.000,00" in html_r_us
+
+    # 3. Salário Mínimo
+    df_sm = pd.DataFrame([
+        {"Ano": "2025", "Salário Minimo": 1518.0, "Dividendo Mensal": 759.0, "Relação Div / Sal Minimo": 0.50},
+        {"Ano": "2026", "Salário Minimo": 1621.0, "Dividendo Mensal": 8105.0, "Relação Div / Sal Minimo": 5.00},
+    ])
+    html_sm = build_salario_minimo_table_html(df_sm, hide_values=False)
+    assert "\n    " not in html_sm
+    assert "R$ 1.621,00" in html_sm
+    assert "5,00x" in html_sm
+    assert "2 anos" in html_sm
+
+    # 4. Resumo da Composição (Report Executivo)
+    summary_df = pd.DataFrame([
+        {"Classe": "Ações", "Total (R$)": 120000.0, "Nº Ativos": 10, "Peso (%)": 60.0},
+        {"Classe": "Fiis", "Total (R$)": 80000.0, "Nº Ativos": 8, "Peso (%)": 40.0},
+    ])
+    html_comp = build_resumo_composicao_table_html(summary_df, hide_values=False)
+    assert "\n    " not in html_comp
+    assert "R$ 200.000,00" in html_comp
+    assert "60,0%" in html_comp
+    assert "100,0%" in html_comp
+
+    # 5. Histórico Anual de Valor Patrimonial
+    df_pat = pd.DataFrame([
+        {"id": 2, "ano": 2026, "valor_final": 500000.0, "crescimento_pct": 25.0, "variacao_brl": 100000.0},
+        {"id": 1, "ano": 2025, "valor_final": 400000.0, "crescimento_pct": None, "variacao_brl": None},
+    ])
+    html_pat = build_crescimento_patrimonial_table_html(df_pat, hide_values=False, current_year=2026)
+    assert "\n    " not in html_pat
+    assert "● Atual" in html_pat
+    assert "▲ +25,00%" in html_pat
+    assert "+R$ 100.000,00" in html_pat
+    assert "Pico: R$ 500.000,00" in html_pat
+    assert "R$ 500.000,00" not in build_crescimento_patrimonial_table_html(df_pat, hide_values=True, current_year=2026)
+
+
 def test_empty_unified_df_columns():
     import pandas as pd
     from utils.formatters import format_ticker_for_display

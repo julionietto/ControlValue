@@ -18,6 +18,270 @@ from utils.refresh_manager import is_market_open, get_market_status
 import datetime
 MANUAL_TYPES = ['Renda Fixa', 'Fundo CETIP']
 
+
+def _fmt_usd_brl_style(val: float) -> str:
+    if pd.isna(val) or val is None or float(val) == 0.0:
+        return "$ 0,00"
+    return f"$ {float(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def build_meus_ativos_table_html(unified_df: pd.DataFrame, hide_values: bool = False) -> str:
+    """
+    Constrói a tabela HTML estilizada de 'Meus Ativos' (7 colunas), sem scroll lateral,
+    com badges de orientação (COMPRA/AGUARDE) e rodapé de total consolidado.
+    """
+    rows_html = []
+    total_valor = 0.0
+    total_peso = 0.0
+
+    for _, row in unified_df.iterrows():
+        ativo_disp = escape_html(str(format_ticker_for_display(row['ticker'])))
+        tipo_str = escape_html(str(row['Tipo']))
+        currency = str(row.get('currency', 'BRL') or 'BRL')
+        val_atual = float(row.get('Valor atualizado', 0.0) or 0.0)
+        peso_val = float(row.get('Peso %', 0.0) or 0.0)
+        cot_val = float(row.get('Cotação Atual', 0.0) or 0.0)
+        qtd_val = float(row.get('Quantidade', 0.0) or 0.0)
+        orient = str(row.get('Orientação', '') or '').strip().upper()
+
+        total_valor += val_atual
+        total_peso += peso_val
+
+        if hide_values:
+            qtd_fmt = "••••••"
+            cot_fmt = "$ ••••••" if currency == 'USD' else "R$ ••••••"
+            val_fmt = "R$ ••••••"
+            peso_fmt = "••••••"
+        else:
+            if row['Tipo'] == 'Cripto':
+                qtd_fmt = f"{qtd_val:,.8f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                if "," in qtd_fmt:
+                    qtd_fmt = qtd_fmt.rstrip('0').rstrip(',')
+            elif row['Tipo'] in MANUAL_TYPES:
+                qtd_fmt = "N/A"
+            else:
+                qtd_fmt = f"{qtd_val:,.0f}".replace(",", ".")
+
+            if currency == 'USD':
+                cot_fmt = _fmt_usd_brl_style(cot_val)
+            elif row['Tipo'] in MANUAL_TYPES:
+                cot_fmt = "N/A"
+            else:
+                cot_fmt = format_brl(cot_val)
+
+            val_fmt = format_brl(val_atual)
+            peso_fmt = f"{peso_val:,.2f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+
+        if orient == "COMPRA":
+            or_bg, or_color = "rgba(0, 204, 150, 0.16)", "#00CC96"
+        elif orient == "AGUARDE":
+            or_bg, or_color = "rgba(239, 85, 59, 0.16)", "#EF553B"
+        else:
+            or_bg, or_color = "rgba(255, 255, 255, 0.08)", "#C9D1D9"
+
+        rows_html.append(
+            f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<td style="padding: 9px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.84rem; white-space: nowrap;">{ativo_disp}</td>'
+            f'<td style="padding: 9px 8px; text-align: center; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.06); color: #C9D1D9; font-size: 0.74rem; font-weight: 600;">{tipo_str}</span>'
+            f'</td>'
+            f'<td style="padding: 9px 10px; text-align: right; color: #C9D1D9; font-size: 0.82rem; white-space: nowrap;">{qtd_fmt}</td>'
+            f'<td style="padding: 9px 10px; text-align: right; color: #E6EDF3; font-size: 0.82rem; white-space: nowrap;">{cot_fmt}</td>'
+            f'<td style="padding: 9px 10px; text-align: right; font-weight: 600; color: #FFFFFF; font-size: 0.84rem; white-space: nowrap;">{val_fmt}</td>'
+            f'<td style="padding: 9px 8px; text-align: center; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 3px 10px; border-radius: 999px; background: {or_bg}; color: {or_color}; font-weight: 700; font-size: 0.74rem; letter-spacing: 0.03em;">{escape_html(orient)}</span>'
+            f'</td>'
+            f'<td style="padding: 9px 10px; text-align: right; font-weight: 600; color: #3d9df3; font-size: 0.82rem; white-space: nowrap;">{peso_fmt}</td>'
+            f'</tr>'
+        )
+
+    tot_val_fmt = "R$ ••••••" if hide_values else format_brl(total_valor)
+    tot_peso_fmt = "••••••" if hide_values else f"{total_peso:,.2f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+    qtd_ativos = len(unified_df)
+    ativos_lbl = "1 ativo" if qtd_ativos == 1 else f"{qtd_ativos} ativos"
+
+    return (
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-bottom: 10px;">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        '<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ativo</th>'
+        '<th style="padding: 10px 8px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Tipo</th>'
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Quantidade</th>'
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Cotação Atual</th>'
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Atualizado</th>'
+        '<th style="padding: 10px 8px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Orientação</th>'
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Peso %</th>'
+        '</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '<tfoot>'
+        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        '<td style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.78rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
+        f'<td colspan="3" style="padding: 10px 10px; text-align: left; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap;">{ativos_lbl}</td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.88rem; white-space: nowrap;">{tot_val_fmt}</td>'
+        '<td style="padding: 10px 8px;"></td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap;">{tot_peso_fmt}</td>'
+        '</tr>'
+        '</tfoot>'
+        '</table>'
+        '</div>'
+    )
+
+
+def build_radar_ativos_table_html(
+    radar_df: pd.DataFrame,
+    show_usd: bool = False,
+    hide_values: bool = False,
+) -> str:
+    """
+    Constrói a tabela HTML estilizada para os quadros 'Ativos no Brasil' e
+    'Ativos nos Estados Unidos' do Radar de Oportunidades, destacando a Melhor Compra.
+    """
+    brl_col = "Valor em Real" if show_usd else "Valor do Ativo"
+    rows_html = []
+    total_brl = 0.0
+    total_usd = 0.0
+
+    for _, row in radar_df.iterrows():
+        ticker_disp = escape_html(str(format_ticker_for_display(row['ticker'])))
+        val_brl = float(row.get('current_value', 0.0) or 0.0)
+        val_usd = float(row.get('current_value_usd', 0.0) or 0.0) if show_usd else 0.0
+        indic = str(row.get('Indicação de Compra', 'Aguardar') or 'Aguardar')
+        is_best = (indic == "Melhor Compra")
+
+        total_brl += val_brl
+        total_usd += val_usd
+
+        brl_fmt = "R$ ••••••" if hide_values else format_brl(val_brl)
+        usd_fmt = "$ ••••••" if hide_values else _fmt_usd_brl_style(val_usd)
+
+        row_bg = "background: rgba(0, 204, 150, 0.05);" if is_best else ""
+        val_color = "#00CC96" if is_best else "#E6EDF3"
+
+        if is_best:
+            ind_html = '<span style="display: inline-block; padding: 3px 10px; border-radius: 999px; background: rgba(0, 204, 150, 0.16); color: #00CC96; font-weight: 700; font-size: 0.74rem;">★ Melhor Compra</span>'
+        else:
+            ind_html = '<span style="display: inline-block; padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); color: #9E9E9E; font-weight: 500; font-size: 0.74rem;">Aguardar</span>'
+
+        usd_td = (
+            f'<td style="padding: 9px 10px; text-align: right; color: {val_color}; font-size: 0.82rem; white-space: nowrap;">{usd_fmt}</td>'
+            if show_usd else ""
+        )
+
+        rows_html.append(
+            f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06); {row_bg}">'
+            f'<td style="padding: 9px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.84rem; white-space: nowrap;">{ticker_disp}</td>'
+            f'<td style="padding: 9px 10px; text-align: right; font-weight: 600; color: {val_color}; font-size: 0.82rem; white-space: nowrap;">{brl_fmt}</td>'
+            f'{usd_td}'
+            f'<td style="padding: 9px 10px; text-align: center; white-space: nowrap;">{ind_html}</td>'
+            f'</tr>'
+        )
+
+    tot_brl_fmt = "R$ ••••••" if hide_values else format_brl(total_brl)
+    tot_usd_fmt = "$ ••••••" if hide_values else _fmt_usd_brl_style(total_usd)
+    qtd = len(radar_df)
+    qtd_lbl = "1 ativo" if qtd == 1 else f"{qtd} ativos"
+
+    usd_th = (
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor em Dólar</th>'
+        if show_usd else ""
+    )
+    usd_tf = (
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.84rem; white-space: nowrap;">{tot_usd_fmt}</td>'
+        if show_usd else ""
+    )
+
+    return (
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        '<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ticker</th>'
+        f'<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">{brl_col}</th>'
+        f'{usd_th}'
+        '<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Indicação de Compra</th>'
+        '</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '<tfoot>'
+        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        '<td style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.84rem; white-space: nowrap;">{tot_brl_fmt}</td>'
+        f'{usd_tf}'
+        f'<td style="padding: 10px 10px; text-align: center; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap;">{qtd_lbl}</td>'
+        '</tr>'
+        '</tfoot>'
+        '</table>'
+        '</div>'
+    )
+
+
+def build_salario_minimo_table_html(df_indexador: pd.DataFrame, hide_values: bool = False) -> str:
+    """
+    Constrói a tabela HTML estilizada para 'Relação Dividendo Médio Mensal x Salário Mínimo',
+    sem barra de rolagem lateral e com badges coloridos para o multiplicador.
+    """
+    max_mult = float(df_indexador['Relação Div / Sal Minimo'].max()) if not df_indexador.empty else 0.0
+    rows_html = []
+
+    for _, row in df_indexador.iterrows():
+        ano_str = escape_html(str(row['Ano']))
+        sal_val = float(row['Salário Minimo'] or 0.0)
+        div_val = float(row['Dividendo Mensal'] or 0.0)
+        mult_val = float(row['Relação Div / Sal Minimo'] or 0.0)
+
+        sal_fmt = "R$ ••••••" if hide_values else format_brl(sal_val)
+        div_fmt = "R$ ••••••" if hide_values else format_brl(div_val)
+        mult_fmt = "••••••" if hide_values else f"{mult_val:,.2f}x".replace(",", "X").replace(".", ",").replace("X", ".")
+
+        is_peak = (not hide_values and mult_val == max_mult and max_mult > 0 and len(df_indexador) > 1)
+        div_color = "#00CC96" if is_peak else "#E6EDF3"
+
+        if hide_values:
+            badge_bg, badge_color = "rgba(255,255,255,0.06)", "#9E9E9E"
+        elif mult_val >= 1.0:
+            badge_bg, badge_color = "rgba(0, 204, 150, 0.14)", "#00CC96"
+        else:
+            badge_bg, badge_color = "rgba(61, 157, 243, 0.14)", "#3d9df3"
+
+        rows_html.append(
+            f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<td style="padding: 9px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.84rem; white-space: nowrap;">{ano_str}</td>'
+            f'<td style="padding: 9px 10px; text-align: right; color: #C9D1D9; font-size: 0.82rem; white-space: nowrap;">{sal_fmt}</td>'
+            f'<td style="padding: 9px 10px; text-align: right; font-weight: 600; color: {div_color}; font-size: 0.84rem; white-space: nowrap;">{div_fmt}</td>'
+            f'<td style="padding: 9px 10px; text-align: right; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 2px 9px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 700; font-size: 0.78rem;">{mult_fmt}</span>'
+            f'</td></tr>'
+        )
+
+    peak_fmt = "••••••" if hide_values else f"{max_mult:,.2f}x".replace(",", "X").replace(".", ",").replace("X", ".")
+    qtd_anos = len(df_indexador)
+    anos_lbl = "1 ano" if qtd_anos == 1 else f"{qtd_anos} anos"
+
+    return (
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        '<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ano</th>'
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Salário Mínimo</th>'
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Dividendo Mensal</th>'
+        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Div / Sal. Mín.</th>'
+        '</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '<tfoot>'
+        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        '<td style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap;">Pico</td>'
+        f'<td colspan="2" style="padding: 10px 10px; text-align: left; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap;">{anos_lbl}</td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #00CC96; font-size: 0.84rem; white-space: nowrap;">{peak_fmt}</td>'
+        '</tr>'
+        '</tfoot>'
+        '</table>'
+        '</div>'
+    )
+
 def get_target_class_key_for_asset(row):
     """Mapeia o ativo para uma das 5 macroclasses de alocação de metas."""
     a_type = row['asset_type']
@@ -927,25 +1191,35 @@ def render_visao_geral_view():
         
         # --- ABA 1: MEUS ATIVOS ---
         with tab_meus_ativos:
-            st.markdown('<div style="font-size: 0.85rem; color: #a1a1aa; margin-bottom: 5px; margin-left: 2px;">✏️</div>', unsafe_allow_html=True)
-            selected = st.dataframe(
-                styled_final_df,
-                hide_index=True,
-                use_container_width=True,
-                on_select="rerun",
-                selection_mode="single-row",
-                key=f"unified_df_{st.session_state.table_key}"
-            )
-            
-            if selected.selection.rows:
-                row_idx = selected.selection.rows[0]
-                ticker_to_edit = final_df.iloc[row_idx]['Ativo']
-                asset_id = unified_df.iloc[row_idx]['id']
-                asset_data = assets_df[assets_df['id'] == asset_id].iloc[0]
-                st.session_state.viewing_history = asset_data.to_dict()
-                st.session_state.navigation_tab = "Detalhe do Ativo"
-                st.session_state.scroll_to_top = True
-                st.rerun()
+            if unified_df.empty:
+                st.info("Nenhum ativo ativo na carteira.")
+            else:
+                st.markdown(
+                    build_meus_ativos_table_html(unified_df, hide_values=is_hidden),
+                    unsafe_allow_html=True,
+                )
+                det_counter = st.session_state.get("meus_ativos_det_counter", 0)
+                det_options = ["✏️ Selecionar Ativo para Ver Detalhes / Editar..."] + [
+                    f"{format_ticker_for_display(r['ticker'])} ({r['Tipo']})"
+                    for _, r in unified_df.iterrows()
+                ]
+                col_det_sel, _ = st.columns([0.45, 0.55])
+                with col_det_sel:
+                    sel_det = st.selectbox(
+                        "Detalhe do Ativo",
+                        det_options,
+                        label_visibility="collapsed",
+                        key=f"meus_ativos_sel_det_{det_counter}",
+                    )
+                if sel_det != det_options[0]:
+                    row_idx = det_options.index(sel_det) - 1
+                    asset_id = unified_df.iloc[row_idx]['id']
+                    asset_data = assets_df[assets_df['id'] == asset_id].iloc[0]
+                    st.session_state.meus_ativos_det_counter = det_counter + 1
+                    st.session_state.viewing_history = asset_data.to_dict()
+                    st.session_state.navigation_tab = "Detalhe do Ativo"
+                    st.session_state.scroll_to_top = True
+                    st.rerun()
 
         # --- ABA 2: PERFORMANCE E PROVENTOS ---
         with tab_performance_prov:
@@ -1177,13 +1451,6 @@ def render_visao_geral_view():
                     best_buy_idx = radar_df[radar_df['eligible']].index[0]
                     radar_df.loc[best_buy_idx, 'Indicação de Compra'] = "Melhor Compra"
                 
-                # Prepara o dataframe de exibição
-                display_radar = pd.DataFrame()
-                display_radar['Ticker'] = radar_df['ticker'].apply(format_ticker_for_display)
-                
-                brl_col = "Valor em Real" if show_usd else "Valor do Ativo"
-                display_radar[brl_col] = radar_df['current_value'].apply(lambda x: "R$ ••••••" if is_hidden else format_brl_custom(x))
-                
                 if show_usd:
                     def calc_usd_val(row):
                         orig_price = row.get('original_current_price', 0.0)
@@ -1193,28 +1460,10 @@ def render_visao_geral_view():
                             return row['current_value'] / usd_to_brl_rate
                         return 0.0
                     radar_df['current_value_usd'] = radar_df.apply(calc_usd_val, axis=1)
-                    display_radar['Valor em Dólar'] = radar_df['current_value_usd'].apply(lambda x: "$ ••••••" if is_hidden else format_usd_custom(x))
 
-                display_radar['Indicação de Compra'] = radar_df['Indicação de Compra']
-                
-                # Estilização
-                def style_indication(val):
-                    if val == "Melhor Compra":
-                        return 'color: #00CC96; font-weight: bold; text-align: center;'
-                    return 'color: #a1a1aa; text-align: center;'
-                
-                right_cols = [brl_col]
-                if show_usd:
-                    right_cols.append('Valor em Dólar')
-
-                styled_radar = display_radar.style.map(style_indication, subset=['Indicação de Compra']) \
-                                                 .set_properties(**{'text-align': 'center'}, subset=['Ticker']) \
-                                                 .set_properties(**{'text-align': 'right'}, subset=right_cols)
-                
-                st.dataframe(
-                    styled_radar, 
-                    hide_index=True, 
-                    use_container_width=True
+                st.markdown(
+                    build_radar_ativos_table_html(radar_df, show_usd=show_usd, hide_values=is_hidden),
+                    unsafe_allow_html=True,
                 )
             else:
                 st.info(f"Nenhum ativo do tipo {', '.join(asset_types)} para exibir no {title}.")
@@ -1879,16 +2128,12 @@ def render_visao_geral_view():
                     
                     if index_rows:
                         df_indexador = pd.DataFrame(index_rows)
-                        display_indexador = df_indexador.copy()
-                        display_indexador['Salário Minimo'] = display_indexador['Salário Minimo'].apply(format_brl)
-                        display_indexador['Dividendo Mensal'] = display_indexador['Dividendo Mensal'].apply(format_brl)
-                        display_indexador['Relação Div / Sal Minimo'] = display_indexador['Relação Div / Sal Minimo'].apply(lambda x: f"{x:,.2f}".replace('.', ','))
-                        
-                        styled_indexador = display_indexador.style.set_properties(**{'text-align': 'center'}, subset=['Ano', 'Salário Minimo', 'Dividendo Mensal', 'Relação Div / Sal Minimo'])
-                        
-                        col_idx_tbl, col_idx_chart = st.columns(2)
+                        col_idx_tbl, col_idx_chart = st.columns([1.1, 1.3], gap="large")
                         with col_idx_tbl:
-                            st.dataframe(styled_indexador, hide_index=True, use_container_width=True)
+                            st.markdown(
+                                build_salario_minimo_table_html(df_indexador, hide_values=is_hidden),
+                                unsafe_allow_html=True,
+                            )
                         
                         with col_idx_chart:
                             fig_idx = px.bar(
