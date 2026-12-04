@@ -1,12 +1,16 @@
 # pyrefly: ignore[missing-import]
+from datetime import datetime
 import streamlit as st  # type: ignore
 import pandas as pd  # type: ignore
+import plotly.graph_objects as go  # type: ignore
 import db
 from utils.formatters import (
     get_annual_proventos_summary,
     infer_asset_type,
     compute_yoy_growth_pct,
     format_growth_pct,
+    format_brl,
+    escape_html,
 )
 from components.ui import render_top_header
 
@@ -21,6 +25,179 @@ def get_cached_assets(user_id):
 def format_provento(val):
     if st.session_state.get('hide_values', False): return "••••••"
     return f"{val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") if not pd.isna(val) and val != 0 else "0,00"
+
+
+def build_proventos_dolarizados_table_html(resumo_us: pd.DataFrame, hide_values: bool = False) -> str:
+    """
+    Constrói uma tabela HTML compacta e estilizada para a seção 'Proventos Dolarizados',
+    com alinhamento preciso, badges coloridos de crescimento anual e linha de total acumulado.
+    """
+    rows_html = []
+    max_val = float(resumo_us['Valor'].max()) if not resumo_us.empty else 0.0
+    total_val = float(resumo_us['Valor'].sum()) if not resumo_us.empty else 0.0
+
+    for _, row in resumo_us.iterrows():
+        ano_str = escape_html(str(row['Ano']))
+        val_num = float(row['Valor'] or 0.0)
+        cresc_num = float(row.get('Cresc %', 0.0) or 0.0)
+
+        val_fmt = "R$ ••••••" if hide_values else format_brl(val_num)
+        cresc_fmt = format_growth_pct(cresc_num, hide_values=hide_values)
+
+        is_peak = (val_num == max_val and max_val > 0 and len(resumo_us) > 1)
+        val_color = "#00CC96" if is_peak else "#E6EDF3"
+
+        if hide_values:
+            badge_bg = "rgba(255, 255, 255, 0.06)"
+            badge_color = "#9E9E9E"
+            badge_text = "••••••"
+        elif cresc_num > 0:
+            badge_bg = "rgba(0, 204, 150, 0.14)"
+            badge_color = "#00CC96"
+            badge_text = f"▲ {cresc_fmt}"
+        elif cresc_num < 0:
+            badge_bg = "rgba(239, 85, 59, 0.14)"
+            badge_color = "#EF553B"
+            badge_text = f"▼ {cresc_fmt}"
+        else:
+            badge_bg = "rgba(255, 255, 255, 0.06)"
+            badge_color = "#9E9E9E"
+            badge_text = cresc_fmt
+
+        rows_html.append(
+            f"""
+            <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
+                <td style="padding: 11px 14px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.92rem;">{ano_str}</td>
+                <td style="padding: 11px 14px; text-align: right; font-weight: 600; color: {val_color}; font-size: 0.92rem; white-space: nowrap;">{val_fmt}</td>
+                <td style="padding: 11px 14px; text-align: right; white-space: nowrap;">
+                    <span style="display: inline-block; padding: 3px 9px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 600; font-size: 0.82rem;">{badge_text}</span>
+                </td>
+            </tr>
+            """
+        )
+
+    total_fmt = "R$ ••••••" if hide_values else format_brl(total_val)
+    qtd_anos = len(resumo_us)
+    anos_lbl = "1 ano" if qtd_anos == 1 else f"{qtd_anos} anos"
+
+    return (
+        f"""
+        <div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">
+            <table style="width: 100%; border-collapse: collapse;">
+                <thead>
+                    <tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">
+                        <th style="padding: 11px 14px; text-align: center; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E;">Ano</th>
+                        <th style="padding: 11px 14px; text-align: right; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E;">Valor (R$)</th>
+                        <th style="padding: 11px 14px; text-align: right; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E;">Cresc %</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {''.join(rows_html)}
+                </tbody>
+                <tfoot>
+                    <tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">
+                        <td style="padding: 11px 14px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.85rem; text-transform: uppercase;">Total</td>
+                        <td style="padding: 11px 14px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.95rem; white-space: nowrap;">{total_fmt}</td>
+                        <td style="padding: 11px 14px; text-align: right; font-size: 0.8rem; color: #9E9E9E;">{anos_lbl}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        """
+    )
+
+
+def build_proventos_dolarizados_chart(resumo_us: pd.DataFrame, hide_values: bool = False) -> go.Figure:
+    """
+    Constrói um gráfico de barras Plotly moderno para a evolução anual dos Proventos Dolarizados,
+    destacando o ano recorde em verde esmeralda e anos futuros parciais em azul translúcido.
+    """
+    current_year = datetime.now().year
+    anos = resumo_us['Ano'].astype(str).tolist()
+    valores = [float(v or 0.0) for v in resumo_us['Valor'].tolist()]
+    crescs = [float(c or 0.0) for c in resumo_us['Cresc %'].tolist()]
+    max_val = max(valores) if valores else 0.0
+
+    bar_colors = []
+    for a_str, v in zip(anos, valores):
+        try:
+            a_int = int(a_str)
+        except ValueError:
+            a_int = current_year
+        if v == max_val and max_val > 0 and len(valores) > 1:
+            bar_colors.append("#00CC96")
+        elif a_int > current_year:
+            bar_colors.append("rgba(61, 157, 243, 0.45)")
+        else:
+            bar_colors.append("#3d9df3")
+
+    if hide_values:
+        text_labels = ["••••" for _ in valores]
+        hover_texts = [f"<b>{a}</b><br>Valor: R$ ••••••<br>Cresc %: ••••••" for a in anos]
+    else:
+        text_labels = [format_brl(v) for v in valores]
+        hover_texts = [
+            f"<b>{a}</b><br>Valor: {format_brl(v)}<br>Cresc %: {format_growth_pct(c)}"
+            for a, v, c in zip(anos, valores, crescs)
+        ]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=anos,
+                y=valores,
+                marker=dict(color=bar_colors, line=dict(width=0)),
+                text=text_labels,
+                textposition="outside",
+                textfont=dict(color="#E6EDF3", size=11),
+                hovertext=hover_texts,
+                hoverinfo="text",
+                width=0.55,
+            )
+        ]
+    )
+
+    chart_height = max(295, 44 * len(anos) + 95)
+    y_max = (max_val * 1.22) if max_val > 0 else 100.0
+
+    fig.update_layout(
+        height=chart_height,
+        margin=dict(t=28, b=24, l=16, r=16),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color="#E6EDF3"),
+        showlegend=False,
+        xaxis=dict(
+            type="category",
+            showgrid=False,
+            linecolor="rgba(255,255,255,0.12)",
+            tickfont=dict(size=12, color="#E6EDF3"),
+        ),
+        yaxis=dict(
+            range=[0, y_max],
+            showgrid=True,
+            gridcolor="rgba(255,255,255,0.06)",
+            zeroline=False,
+            showticklabels=not hide_values,
+            tickprefix="R$ ",
+            separatethousands=True,
+            tickfont=dict(size=11, color="#9E9E9E"),
+        ),
+    )
+    return fig
+
+
+def render_proventos_dolarizados_section(resumo_us: pd.DataFrame, hide_values: bool = False):
+    """Renderiza a seção de Proventos Dolarizados em layout 2 colunas: tabela compacta + gráfico de barras."""
+    col_tbl, col_chart = st.columns([1.05, 1.65], gap="large")
+    with col_tbl:
+        st.markdown(
+            build_proventos_dolarizados_table_html(resumo_us, hide_values=hide_values),
+            unsafe_allow_html=True,
+        )
+    with col_chart:
+        fig = build_proventos_dolarizados_chart(resumo_us, hide_values=hide_values)
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 @st.dialog("🔍 Detalhamento por Ativo no Mês", width="medium", dismissible=False)
 def show_proventos_classe_dialog(classe, df_mes):
@@ -137,25 +314,7 @@ def render_proventos_resumo_view():
                     resumo_us['Ano'] = resumo_us['Ano'].astype(str)
                     resumo_us['Cresc %'] = compute_yoy_growth_pct(resumo_us['Valor'])
 
-                    display_us = resumo_us.copy()
-                    display_us['Valor'] = display_us['Valor'].apply(format_provento)
-                    display_us['Cresc %'] = display_us['Cresc %'].apply(lambda v: format_growth_pct(v, hide_values=hide_vals))
-
-                    def highlight_us_cresc(s):
-                        if s.name == 'Cresc %':
-                            return [
-                                'color: #00CC96' if resumo_us.loc[i, 'Cresc %'] > 0
-                                else ('color: #EF553B' if resumo_us.loc[i, 'Cresc %'] < 0 else '')
-                                for i in s.index
-                            ]
-                        return ['' for _ in s]
-
-                    st.dataframe(
-                        display_us.style.apply(highlight_us_cresc, axis=0)
-                                  .set_properties(**{'text-align': 'center'}, subset=['Ano'])
-                                  .set_properties(**{'text-align': 'right'}, subset=['Valor', 'Cresc %']),
-                        hide_index=True, use_container_width=True
-                    )
+                    render_proventos_dolarizados_section(resumo_us, hide_values=hide_vals)
                 else:
                     st.info("Nenhum provento de Stocks ou Reits registrado.")
 

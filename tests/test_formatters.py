@@ -114,6 +114,43 @@ def test_compute_yoy_growth_pct_and_formatting():
     assert format_growth_pct(250.0, hide_values=True) == "••••••"
 
 
+def test_build_proventos_dolarizados_table_and_chart():
+    import pandas as pd
+    from views.proventos_resumo import (
+        build_proventos_dolarizados_table_html,
+        build_proventos_dolarizados_chart,
+    )
+
+    df_us = pd.DataFrame([
+        {"Ano": "2022", "Valor": 405.43, "Cresc %": 0.0},
+        {"Ano": "2023", "Valor": 1929.15, "Cresc %": 375.83},
+        {"Ano": "2026", "Valor": 5218.18, "Cresc %": 88.02},
+        {"Ano": "2027", "Valor": 349.28, "Cresc %": -93.31},
+    ])
+
+    html = build_proventos_dolarizados_table_html(df_us, hide_values=False)
+    assert "R$ 5.218,18" in html
+    assert "▲ +375,83%" in html
+    assert "▼ -93,31%" in html
+    assert "0,00%" in html
+    assert "R$ 7.902,04" in html  # Total acumulado
+    assert "4 anos" in html
+
+    html_hidden = build_proventos_dolarizados_table_html(df_us, hide_values=True)
+    assert "R$ 5.218,18" not in html_hidden
+    assert "R$ ••••••" in html_hidden
+
+    fig = build_proventos_dolarizados_chart(df_us, hide_values=False)
+    assert len(fig.data) == 1
+    assert list(fig.data[0].x) == ["2022", "2023", "2026", "2027"]
+    assert list(fig.data[0].y) == [405.43, 1929.15, 5218.18, 349.28]
+    # Ano recorde (2026) destacado em verde esmeralda
+    assert fig.data[0].marker.color[2] == "#00CC96"
+
+    fig_hidden = build_proventos_dolarizados_chart(df_us, hide_values=True)
+    assert all(t == "••••" for t in fig_hidden.data[0].text)
+
+
 def test_empty_unified_df_columns():
     import pandas as pd
     from utils.formatters import format_ticker_for_display

@@ -228,40 +228,16 @@ def render_proventos_view():
                     df_us_prov = proventos_df[proventos_df['ticker'].isin(us_tickers)]
                     
                     if not df_us_prov.empty:
+                        from views.proventos_resumo import render_proventos_dolarizados_section
+
                         resumo_us = df_us_prov.groupby('ano')['valor'].sum().reset_index()
                         resumo_us.columns = ['Ano', 'Valor']
                         resumo_us['Ano_Int'] = resumo_us['Ano'].astype(int)
                         resumo_us = resumo_us.sort_values('Ano_Int', ascending=True).drop(columns=['Ano_Int']).reset_index(drop=True)
                         resumo_us['Ano'] = resumo_us['Ano'].astype(str)
                         resumo_us['Cresc %'] = compute_yoy_growth_pct(resumo_us['Valor'])
-                        
-                        display_us = resumo_us.copy()
-                        display_us['Valor'] = display_us['Valor'].apply(format_provento)
-                        display_us['Cresc %'] = display_us['Cresc %'].apply(lambda v: format_growth_pct(v, hide_values=hide_vals))
 
-                        def highlight_us_cresc(s):
-                            if s.name == 'Cresc %':
-                                return [
-                                    'color: #00CC96' if resumo_us.loc[i, 'Cresc %'] > 0
-                                    else ('color: #EF553B' if resumo_us.loc[i, 'Cresc %'] < 0 else '')
-                                    for i in s.index
-                                ]
-                            return ['' for _ in s]
-                        
-                        styled_us = display_us.style.apply(highlight_us_cresc, axis=0) \
-                                                   .set_properties(**{'text-align': 'center'}, subset=['Ano']) \
-                                                   .set_properties(**{'text-align': 'right'}, subset=['Valor', 'Cresc %'])
-                        
-                        st.dataframe(
-                            styled_us, 
-                            hide_index=True, 
-                            use_container_width=True,
-                            column_config={
-                                "Ano": st.column_config.TextColumn(width="small"),
-                                "Valor": st.column_config.TextColumn(width="small"),
-                                "Cresc %": st.column_config.TextColumn(width="small"),
-                            }
-                        )
+                        render_proventos_dolarizados_section(resumo_us, hide_values=hide_vals)
                     else:
                         st.info("Nenhum provento de Stocks ou Reits registrado.")
 
