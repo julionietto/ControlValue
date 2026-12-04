@@ -1,11 +1,212 @@
 # pyrefly: ignore[missing-import]
+import math
 import streamlit as st  # type: ignore
 import pandas as pd
 import db
 import services as svc
-from utils.formatters import format_ticker_for_display, format_brl
+from utils.formatters import format_ticker_for_display, format_brl, escape_html
 from components.ui import render_top_header
+from components.clickable_table import render_clickable_table
 from views.derivativos_futuros import render_derivativos_futuros_tab
+
+
+def _fmt_row_id(val) -> str:
+    if pd.isna(val) or val is None or val == "":
+        return ""
+    try:
+        return str(int(float(val)))
+    except (ValueError, TypeError):
+        return str(val).strip()
+
+
+def build_derivativos_operacoes_table_html(
+    display_df: pd.DataFrame,
+    hide_values: bool = False,
+    max_visible_rows: int = 10,
+) -> str:
+    """
+    Constrói a tabela HTML estilizada e clicável de Derivativos ('Minhas Operações'),
+    seguindo o padrão visual de 'Meus Ativos' (ícone ✏️ por linha, sem scroll lateral,
+    scroll vertical de até 10 registros com cabeçalho e linha de Total fixos).
+    """
+    rows_html = []
+    total_vl_operacao = 0.0
+    total_cobertura_put = 0.0
+    has_cobertura_put = False
+
+    for _, row in display_df.iterrows():
+        op_id = escape_html(_fmt_row_id(row.get('id', '')))
+        ativo_str = escape_html(str(row.get('Ativo', '') or ''))
+        cot_val = float(row.get('Cotação Atual', 0.0) or 0.0) if pd.notna(row.get('Cotação Atual')) else 0.0
+        strike_val = float(row.get('Strike', 0.0) or 0.0) if pd.notna(row.get('Strike')) else 0.0
+        diff_val = float(row.get('Diferença', 0.0) or 0.0) if pd.notna(row.get('Diferença')) else 0.0
+        tp_opcao = str(row.get('Tp Opção', '') or '').strip().upper()
+        dt_oper = escape_html(str(row.get('Dt Operação', '') or ''))
+        dt_venc = escape_html(str(row.get('Dt Vencimento', '') or ''))
+        derivativo_str = escape_html(str(row.get('Derivativo', '') or ''))
+        saldo_qtd = float(row.get('Saldo Qtd', 0.0) or 0.0) if pd.notna(row.get('Saldo Qtd')) else 0.0
+        vl_opcao = float(row.get('Vl Opção', 0.0) or 0.0) if pd.notna(row.get('Vl Opção')) else 0.0
+        vl_oper = float(row.get('Vl Operação', 0.0) or 0.0) if pd.notna(row.get('Vl Operação')) else 0.0
+        oper_str = str(row.get('Oper', '') or '').strip()
+        taxa_raw = row.get('Taxa', None)
+        cob_raw = row.get('Cobertura PUT', None)
+        status_str = str(row.get('Status', '') or '').strip()
+
+        total_vl_operacao += vl_oper
+        if pd.notna(cob_raw) and cob_raw is not None and cob_raw != "":
+            cob_val = float(cob_raw)
+            total_cobertura_put += cob_val
+            has_cobertura_put = True
+        else:
+            cob_val = None
+
+        # Regra de destaque de proximidade / ITM preservada
+        alert_color = ""
+        if tp_opcao == "PUT":
+            if diff_val < 0.01:
+                alert_color = "#FFA726"
+            elif 0 < diff_val < 0.51:
+                alert_color = "#FACC15"
+        elif tp_opcao == "CALL":
+            if diff_val > 0:
+                alert_color = "#FFA726"
+            elif -0.51 < diff_val < 0:
+                alert_color = "#FACC15"
+
+        ativo_color = alert_color or "#FFFFFF"
+        cot_color = alert_color or "#E6EDF3"
+        strike_color = alert_color or "#C9D1D9"
+        diff_color = alert_color or "#C9D1D9"
+        alert_weight = "700" if alert_color else "500"
+
+        if hide_values:
+            cot_fmt = strike_fmt = diff_fmt = vl_op_fmt = vl_oper_fmt = "R$ ••••••"
+            qtd_fmt = taxa_fmt = "••••••"
+            cob_fmt = "R$ ••••••" if cob_val is not None else "—"
+            vl_oper_color = "#9E9E9E"
+        else:
+            cot_fmt = format_brl(cot_val)
+            strike_fmt = format_brl(strike_val)
+            diff_fmt = format_brl(diff_val)
+            qtd_fmt = f"{int(round(saldo_qtd)):,}".replace(",", ".")
+            vl_op_fmt = format_brl(vl_opcao)
+            vl_oper_fmt = format_brl(vl_oper)
+            vl_oper_color = "#00CC96" if vl_oper >= 0 else "#EF553B"
+
+            if pd.notna(taxa_raw) and taxa_raw is not None and taxa_raw != "" and math.isfinite(float(taxa_raw)):
+                taxa_fmt = f"{float(taxa_raw) * 100:,.2f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+            else:
+                taxa_fmt = "—"
+
+            cob_fmt = format_brl(cob_val) if cob_val is not None else "—"
+
+        # Badge de Tipo de Opção
+        if tp_opcao == "CALL":
+            tp_bg, tp_color = "rgba(0, 204, 150, 0.16)", "#00CC96"
+        elif tp_opcao == "PUT":
+            tp_bg, tp_color = "rgba(239, 85, 59, 0.16)", "#EF553B"
+        else:
+            tp_bg, tp_color = "rgba(255, 255, 255, 0.08)", "#C9D1D9"
+
+        # Cor sutil para Operação (Venda / Compra)
+        oper_color = "#3d9df3" if oper_str.lower() == "compra" else "#E6EDF3"
+
+        # Badge de Status
+        status_low = status_str.lower()
+        if status_low == "aberta":
+            st_bg, st_color = "rgba(61, 157, 243, 0.16)", "#3d9df3"
+        elif status_low == "exercida":
+            st_bg, st_color = "rgba(255, 167, 38, 0.16)", "#FFA726"
+        else:
+            st_bg, st_color = "rgba(255, 255, 255, 0.08)", "#9E9E9E"
+
+        cob_color = "#C9D1D9" if cob_val is not None else "#6E7681"
+
+        rows_html.append(
+            f'<tr data-row-id="{op_id}" title="Clique para editar {derivativo_str or ativo_str}" style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<td style="padding: 7px 3px; text-align: center; width: 30px;"><span class="cv-edit-btn">✏️</span></td>'
+            f'<td style="padding: 8px 4px; text-align: center; font-weight: 700; color: {ativo_color}; font-family: monospace; font-size: 0.76rem; white-space: nowrap;">{ativo_str}</td>'
+            f'<td style="padding: 8px 4px; text-align: right; font-weight: {alert_weight}; color: {cot_color}; font-size: 0.74rem; white-space: nowrap;">{cot_fmt}</td>'
+            f'<td style="padding: 8px 4px; text-align: right; font-weight: {alert_weight}; color: {strike_color}; font-size: 0.74rem; white-space: nowrap;">{strike_fmt}</td>'
+            f'<td style="padding: 8px 4px; text-align: right; font-weight: {alert_weight}; color: {diff_color}; font-size: 0.74rem; white-space: nowrap;">{diff_fmt}</td>'
+            f'<td style="padding: 8px 3px; text-align: center; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 2px 7px; border-radius: 999px; background: {tp_bg}; color: {tp_color}; font-weight: 700; font-size: 0.68rem; letter-spacing: 0.03em;">{escape_html(tp_opcao)}</span>'
+            f'</td>'
+            f'<td style="padding: 8px 4px; text-align: center; color: #C9D1D9; font-size: 0.73rem; white-space: nowrap;">{dt_oper}</td>'
+            f'<td style="padding: 8px 4px; text-align: center; color: #E6EDF3; font-size: 0.73rem; white-space: nowrap;">{dt_venc}</td>'
+            f'<td style="padding: 8px 4px; text-align: center; font-weight: 600; color: #FFFFFF; font-family: monospace; font-size: 0.74rem; white-space: nowrap;">{derivativo_str}</td>'
+            f'<td style="padding: 8px 4px; text-align: right; color: #C9D1D9; font-size: 0.74rem; white-space: nowrap;">{qtd_fmt}</td>'
+            f'<td style="padding: 8px 4px; text-align: right; color: #E6EDF3; font-size: 0.74rem; white-space: nowrap;">{vl_op_fmt}</td>'
+            f'<td style="padding: 8px 4px; text-align: right; font-weight: 700; color: {vl_oper_color}; font-size: 0.75rem; white-space: nowrap;">{vl_oper_fmt}</td>'
+            f'<td style="padding: 8px 4px; text-align: center; font-weight: 600; color: {oper_color}; font-size: 0.73rem; white-space: nowrap;">{escape_html(oper_str)}</td>'
+            f'<td style="padding: 8px 4px; text-align: right; color: #3d9df3; font-weight: 600; font-size: 0.74rem; white-space: nowrap;">{taxa_fmt}</td>'
+            f'<td style="padding: 8px 4px; text-align: right; color: {cob_color}; font-size: 0.73rem; white-space: nowrap;">{cob_fmt}</td>'
+            f'<td style="padding: 8px 4px; text-align: center; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 2px 7px; border-radius: 999px; background: {st_bg}; color: {st_color}; font-weight: 600; font-size: 0.68rem;">{escape_html(status_str)}</span>'
+            f'</td>'
+            f'</tr>'
+        )
+
+    tot_oper_fmt = "R$ ••••••" if hide_values else format_brl(total_vl_operacao)
+    tot_oper_color = "#9E9E9E" if hide_values else ("#00CC96" if total_vl_operacao >= 0 else "#EF553B")
+    if has_cobertura_put:
+        tot_cob_fmt = "R$ ••••••" if hide_values else format_brl(total_cobertura_put)
+    else:
+        tot_cob_fmt = "—"
+
+    qtd_ops = len(display_df)
+    ops_lbl = "1 operação" if qtd_ops == 1 else f"{qtd_ops} operações"
+
+    has_vscroll = bool(max_visible_rows and max_visible_rows > 0)
+    if has_vscroll:
+        max_h_px = 38 + (int(max_visible_rows) * 41) + 42
+        wrap_overflow = f"max-height: {max_h_px}px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;"
+        th_sticky = "position: sticky; top: 0; z-index: 2; background: #141922; box-shadow: inset 0 -1px 0 rgba(255,255,255,0.10);"
+        tf_sticky = "position: sticky; bottom: 0; z-index: 2; background: #101d2d; box-shadow: inset 0 1px 0 rgba(61, 157, 243, 0.30);"
+    else:
+        wrap_overflow = "overflow: hidden;"
+        th_sticky = "background: rgba(255,255,255,0.05);"
+        tf_sticky = "background: rgba(61, 157, 243, 0.10);"
+
+    th_base = f"padding: 9px 4px; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}"
+
+    return (
+        f'<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; {wrap_overflow} background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-bottom: 10px;">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        '<tr style="border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        f'<th style="padding: 9px 3px; text-align: center; font-size: 0.70rem; color: #9E9E9E; width: 30px; {th_sticky}">✏️</th>'
+        f'<th style="text-align: center; {th_base}">Ativo</th>'
+        f'<th style="text-align: right; {th_base}">Cotação</th>'
+        f'<th style="text-align: right; {th_base}">Strike</th>'
+        f'<th style="text-align: right; {th_base}">Diferença</th>'
+        f'<th style="text-align: center; {th_base}">Tp Opção</th>'
+        f'<th style="text-align: center; {th_base}">Dt Oper.</th>'
+        f'<th style="text-align: center; {th_base}">Vencimento</th>'
+        f'<th style="text-align: center; {th_base}">Derivativo</th>'
+        f'<th style="text-align: right; {th_base}">Saldo Qtd</th>'
+        f'<th style="text-align: right; {th_base}">Vl Opção</th>'
+        f'<th style="text-align: right; {th_base}">Vl Operação</th>'
+        f'<th style="text-align: center; {th_base}">Oper</th>'
+        f'<th style="text-align: right; {th_base}">Taxa</th>'
+        f'<th style="text-align: right; {th_base}">Cobertura PUT</th>'
+        f'<th style="text-align: center; {th_base}">Status</th>'
+        '</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '<tfoot>'
+        '<tr style="border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        f'<td colspan="2" style="padding: 10px 6px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.74rem; text-transform: uppercase; white-space: nowrap; {tf_sticky}">Total</td>'
+        f'<td colspan="9" style="padding: 10px 6px; text-align: left; font-size: 0.72rem; color: #9E9E9E; white-space: nowrap; {tf_sticky}">{ops_lbl}</td>'
+        f'<td style="padding: 10px 4px; text-align: right; font-weight: 700; color: {tot_oper_color}; font-size: 0.78rem; white-space: nowrap; {tf_sticky}">{tot_oper_fmt}</td>'
+        f'<td colspan="2" style="padding: 10px 4px; {tf_sticky}"></td>'
+        f'<td style="padding: 10px 4px; text-align: right; font-weight: 700; color: #C9D1D9; font-size: 0.74rem; white-space: nowrap; {tf_sticky}">{tot_cob_fmt}</td>'
+        f'<td style="padding: 10px 4px; {tf_sticky}"></td>'
+        '</tr>'
+        '</tfoot>'
+        '</table>'
+        '</div>'
+    )
 
 def render_derivativos_view():
     render_top_header("Derivativos", "Controle de operações, travas e lançamentos cobertos.")
@@ -296,98 +497,29 @@ def render_derivativos_view():
             display_df = display_df[display_df['Status'] == filt_status]
         # ---------------
         
-        total_vl_operacao = display_df['Vl Operação'].sum()
-        
-        display_df['diff_num'] = display_df['Diferença']
-        
         is_hidden = st.session_state.get('hide_values', False)
-        def safe_format_brl(val):
-            if pd.isna(val) or val is None or val == "":
-                return ""
-            return "R$ ••••••" if is_hidden else format_brl(val)
-            
-        display_df['Cotação Atual'] = display_df['Cotação Atual'].apply(safe_format_brl)
-        display_df['Diferença'] = display_df['Diferença'].apply(safe_format_brl)
-        display_df['Strike'] = display_df['Strike'].apply(safe_format_brl)
-        display_df['Vl Opção'] = display_df['Vl Opção'].apply(safe_format_brl)
-        display_df['Cobertura PUT'] = display_df['Cobertura PUT'].apply(safe_format_brl)
-        display_df['Vl Operação'] = display_df['Vl Operação'].apply(safe_format_brl)
-        
-        if is_hidden:
-            display_df['Saldo Qtd'] = "••••••"
-            display_df['Taxa'] = "••••••"
-        
-        def color_tp_opcao(val):
-            if val == "CALL":
-                return 'color: #00CC96; font-weight: bold;'
-            elif val == "PUT":
-                return 'color: #EF553B; font-weight: bold;'
-            return ''
-            
-        def highlight_cols_by_rules(row):
-            tp = row.get('Tp Opção', '')
-            diff = row.get('diff_num', 0.0)
-            
-            color = ''
-            if tp == 'PUT':
-                if diff < 0.01:
-                    color = 'color: orange;'
-                elif diff > 0 and diff < 0.51:
-                    color = 'color: yellow;'
-            elif tp == 'CALL':
-                if diff > 0:
-                    color = 'color: orange;'
-                elif diff > -0.51 and diff < 0:
-                    color = 'color: yellow;'
-                    
-            cols_to_style = ['Ativo', 'Cotação Atual', 'Strike', 'Diferença']
-            return [color if col in cols_to_style else '' for col in row.index]
-            
-        styled_df = display_df.style \
-            .apply(highlight_cols_by_rules, axis=1) \
-            .map(color_tp_opcao, subset=['Tp Opção'])
-            
-        if not is_hidden:
-            styled_df = styled_df.format({'Taxa': '{:.2%}'})
-            
-        styled_df = styled_df.set_properties(**{'text-align': 'center'})
-        
-        col_config = {
-            "id": None,
-            "diff_num": None
-        }
-        for col in [c for c in ordem_colunas if c not in ['id', 'diff_num']]:
-            try:
-                col_config[col] = st.column_config.Column(alignment="center")
-            except (TypeError, AttributeError, Exception):
-                try:
-                    col_config[col] = st.column_config.TextColumn(alignment="center")
-                except (TypeError, AttributeError, Exception):
-                    col_config[col] = st.column_config.Column()
 
-        selected_opcao = st.dataframe(
-            styled_df, 
-            use_container_width=True, 
-            hide_index=True,
-            on_select="rerun",
-            selection_mode="single-row",
-            column_config=col_config,
-            key=f"opcoes_table_{st.session_state.refresh_id}"
-        )
-        
-        total_fmt = "R$ ••••••" if is_hidden else format_brl(total_vl_operacao)
-        st.markdown(f"<div style='text-align: right; font-size: 1.25rem; font-weight: bold;'>Total Vl Operação: <span style='color: {"#00CC96" if total_vl_operacao >= 0 else "#EF553B"};'>{total_fmt}</span></div>", unsafe_allow_html=True)
-        st.markdown("<br>", unsafe_allow_html=True)
-        
-        if selected_opcao.selection.rows:
-            row_idx = selected_opcao.selection.rows[0]
-            selected_row = display_df.iloc[row_idx]
-            
-            op_raw = opcoes_df[opcoes_df['id'] == selected_row['id']].iloc[0].to_dict()
-            op_raw = {k: (v if pd.notna(v) else None) for k, v in op_raw.items()}
-            op_raw['Cotação Atual'] = prices_dict.get(op_raw['ativo'], 0.0)
-            dialog_edit_opcao(op_raw)
-            
+        if display_df.empty:
+            st.info("Nenhuma opção encontrada com os filtros selecionados.")
+        else:
+            st.caption("💡 Clique no ícone ✏️ ou em qualquer linha para editar ou excluir uma operação.")
+            html_opcoes = build_derivativos_operacoes_table_html(
+                display_df,
+                hide_values=is_hidden,
+                max_visible_rows=10,
+            )
+            clicked_op_id = render_clickable_table(
+                html_opcoes,
+                key=f"opcoes_clickable_{st.session_state.refresh_id}",
+            )
+            if clicked_op_id:
+                matched = opcoes_df[opcoes_df['id'].apply(_fmt_row_id) == str(clicked_op_id)]
+                if not matched.empty:
+                    op_raw = matched.iloc[0].to_dict()
+                    op_raw = {k: (v if pd.notna(v) else None) for k, v in op_raw.items()}
+                    op_raw['Cotação Atual'] = prices_dict.get(op_raw['ativo'], 0.0)
+                    dialog_edit_opcao(op_raw)
+
         st.markdown("---")
         if st.button("Adicionar Opção", type="primary"):
             dialog_add_opcao()

@@ -599,4 +599,95 @@ def test_radar_winner_and_priority_comparison():
     assert details_2['secondary']['ticker'] == 'BBAS3'
 
 
+def test_build_derivativos_operacoes_table_html():
+    import pandas as pd
+    from views.derivativos import build_derivativos_operacoes_table_html
+
+    df_ops = pd.DataFrame([
+        {
+            "id": 10.0,
+            "Ativo": "PETR4",
+            "Cotação Atual": 38.50,
+            "Strike": 38.00,
+            "Diferença": 0.50,  # CALL com diff > 0 -> alerta laranja (#FFA726)
+            "Tp Opção": "CALL",
+            "Dt Operação": "01/11/2026",
+            "Dt Vencimento": "20/11/2026",
+            "Derivativo": "PETRK380",
+            "Saldo Qtd": 1000,
+            "Vl Opção": 0.85,
+            "Vl Operação": 850.00,
+            "Oper": "Venda",
+            "Taxa": 0.85 / 38.00,
+            "Cobertura PUT": None,
+            "Status": "Aberta",
+        },
+        {
+            "id": 11.0,
+            "Ativo": "BBAS3",
+            "Cotação Atual": 25.30,
+            "Strike": 25.00,
+            "Diferença": 0.30,  # PUT com 0 < diff < 0.51 -> alerta amarelo (#FACC15)
+            "Tp Opção": "PUT",
+            "Dt Operação": "02/11/2026",
+            "Dt Vencimento": "20/11/2026",
+            "Derivativo": "BBASW250",
+            "Saldo Qtd": 500,
+            "Vl Opção": 0.40,
+            "Vl Operação": 200.00,
+            "Oper": "Venda",
+            "Taxa": 0.40 / 25.00,
+            "Cobertura PUT": 12500.00,
+            "Status": "Aberta",
+        },
+        {
+            "id": 12.0,
+            "Ativo": "VALE3",
+            "Cotação Atual": 60.00,
+            "Strike": 62.00,
+            "Diferença": -2.00,  # PUT com diff < 0.01 -> alerta laranja (#FFA726)
+            "Tp Opção": "PUT",
+            "Dt Operação": "03/11/2026",
+            "Dt Vencimento": "18/12/2026",
+            "Derivativo": "VALEX620",
+            "Saldo Qtd": 200,
+            "Vl Opção": 1.50,
+            "Vl Operação": -150.00,
+            "Oper": "Compra",
+            "Taxa": 1.50 / 62.00,
+            "Cobertura PUT": 12400.00,
+            "Status": "Encerrada",
+        },
+    ])
+
+    html = build_derivativos_operacoes_table_html(df_ops, hide_values=False, max_visible_rows=10)
+    assert "\n    " not in html
+    assert "overflow-y: auto" in html
+    assert "overflow-x: hidden" in html
+    assert "max-height: 490px" in html
+    assert "position: sticky; top: 0;" in html
+    assert "position: sticky; bottom: 0;" in html
+    assert 'data-row-id="10"' in html
+    assert 'data-row-id="11"' in html
+    assert 'data-row-id="12"' in html
+    assert "cv-edit-btn" in html
+    assert "PETRK380" in html
+    assert "CALL" in html and "PUT" in html
+    assert "#FFA726" in html  # ITM alerta laranja
+    assert "#FACC15" in html  # Próximo do strike alerta amarelo
+    assert "2,24%" in html    # Taxa PETR4 (0.85 / 38.00)
+    assert "R$ 900,00" in html       # Total Vl Operação (850 + 200 - 150)
+    assert "R$ 24.900,00" in html    # Total Cobertura PUT (12500 + 12400)
+    assert "3 operações" in html
+
+    # Modo privacidade
+    html_hidden = build_derivativos_operacoes_table_html(df_ops, hide_values=True, max_visible_rows=10)
+    assert "\n    " not in html_hidden
+    assert "R$ ••••••" in html_hidden
+    assert "R$ 900,00" not in html_hidden
+    assert "R$ 24.900,00" not in html_hidden
+    assert "2,24%" not in html_hidden
+
+
+
 
