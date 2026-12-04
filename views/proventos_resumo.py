@@ -65,15 +65,12 @@ def build_proventos_dolarizados_table_html(resumo_us: pd.DataFrame, hide_values:
             badge_text = cresc_fmt
 
         rows_html.append(
-            f"""
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
-                <td style="padding: 11px 14px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.92rem;">{ano_str}</td>
-                <td style="padding: 11px 14px; text-align: right; font-weight: 600; color: {val_color}; font-size: 0.92rem; white-space: nowrap;">{val_fmt}</td>
-                <td style="padding: 11px 14px; text-align: right; white-space: nowrap;">
-                    <span style="display: inline-block; padding: 3px 9px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 600; font-size: 0.82rem;">{badge_text}</span>
-                </td>
-            </tr>
-            """
+            f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">'
+            f'<td style="padding: 11px 14px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.92rem;">{ano_str}</td>'
+            f'<td style="padding: 11px 14px; text-align: right; font-weight: 600; color: {val_color}; font-size: 0.92rem; white-space: nowrap;">{val_fmt}</td>'
+            f'<td style="padding: 11px 14px; text-align: right; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 3px 9px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 600; font-size: 0.82rem;">{badge_text}</span>'
+            f'</td></tr>'
         )
 
     total_fmt = "R$ ••••••" if hide_values else format_brl(total_val)
@@ -81,29 +78,25 @@ def build_proventos_dolarizados_table_html(resumo_us: pd.DataFrame, hide_values:
     anos_lbl = "1 ano" if qtd_anos == 1 else f"{qtd_anos} anos"
 
     return (
-        f"""
-        <div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">
-            <table style="width: 100%; border-collapse: collapse;">
-                <thead>
-                    <tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">
-                        <th style="padding: 11px 14px; text-align: center; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E;">Ano</th>
-                        <th style="padding: 11px 14px; text-align: right; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E;">Valor (R$)</th>
-                        <th style="padding: 11px 14px; text-align: right; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E;">Cresc %</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {''.join(rows_html)}
-                </tbody>
-                <tfoot>
-                    <tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">
-                        <td style="padding: 11px 14px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.85rem; text-transform: uppercase;">Total</td>
-                        <td style="padding: 11px 14px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.95rem; white-space: nowrap;">{total_fmt}</td>
-                        <td style="padding: 11px 14px; text-align: right; font-size: 0.8rem; color: #9E9E9E;">{anos_lbl}</td>
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
-        """
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        '<th style="padding: 11px 14px; text-align: center; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E;">Ano</th>'
+        '<th style="padding: 11px 14px; text-align: right; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E;">Valor (R$)</th>'
+        '<th style="padding: 11px 14px; text-align: right; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E;">Cresc %</th>'
+        '</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '<tfoot>'
+        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        '<td style="padding: 11px 14px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.85rem; text-transform: uppercase;">Total</td>'
+        f'<td style="padding: 11px 14px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.95rem; white-space: nowrap;">{total_fmt}</td>'
+        f'<td style="padding: 11px 14px; text-align: right; font-size: 0.8rem; color: #9E9E9E;">{anos_lbl}</td>'
+        '</tr>'
+        '</tfoot>'
+        '</table>'
+        '</div>'
     )
 
 

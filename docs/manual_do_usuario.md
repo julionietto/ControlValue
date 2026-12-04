@@ -182,7 +182,7 @@ A aba de Proventos está organizada em três seções principales para facilitar
 
 **💡 Legenda:**
 *   **Valor Investido:** O total de dinheiro que você colocou em um ativo desde a primeira compra.
-*   **Valor Atual:** O valor de mercado que um ativo tem hoje na sua carteira.
+*   **Valor Atual:** O valor de mercado que um ativo has hoje na sua carteira.
 *   **Total Proventos:** A soma de todos os dividendos, juros e outros rendimentos que você recebeu de um ativo ao longo do tempo.
 *   **Retorno Total:** O ganho ou perda geral de um investimento, considerando tanto a valorização do preço quanto os proventos recebidos, exibido em valor monetário.
 *   **Perc. de Retorno:** A porcentagem de ganho ou perda total do seu investimento.

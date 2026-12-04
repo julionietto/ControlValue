@@ -129,6 +129,7 @@ def test_build_proventos_dolarizados_table_and_chart():
     ])
 
     html = build_proventos_dolarizados_table_html(df_us, hide_values=False)
+    assert "\n    " not in html  # Evita parse como bloco de código Markdown no st.markdown
     assert "R$ 5.218,18" in html
     assert "▲ +375,83%" in html
     assert "▼ -93,31%" in html
