@@ -152,6 +152,48 @@ def test_build_proventos_dolarizados_table_and_chart():
     assert all(t == "••••" for t in fig_hidden.data[0].text)
 
 
+def test_build_consolidado_anual_table_html():
+    import pandas as pd
+    from views.proventos_resumo import build_consolidado_anual_table_html
+
+    resumo_df = pd.DataFrame([
+        {
+            "Ano": "2018",
+            "Jan": 100.0, "Fev": 0.0, "Mar": 200.0, "Abr": 0.0, "Mai": 0.0, "Jun": 0.0,
+            "Jul": 0.0, "Ago": 0.0, "Set": 0.0, "Out": 0.0, "Nov": 600.0, "Dez": 1000.0,
+            "Valor Mensal": 158.33, "Valor Anual": 1900.0, "Cresc %": 0.0,
+        },
+        {
+            "Ano": "2019",
+            "Jan": 500.0, "Fev": 500.0, "Mar": 500.0, "Abr": 500.0, "Mai": 500.0, "Jun": 500.0,
+            "Jul": 500.0, "Ago": 500.0, "Set": 500.0, "Out": 500.0, "Nov": 500.0, "Dez": 1150.0,
+            "Valor Mensal": 554.17, "Valor Anual": 6650.0, "Cresc %": 250.0,
+        },
+        {
+            "Ano": "2020",
+            "Jan": 100.0, "Fev": 0.0, "Mar": 0.0, "Abr": 0.0, "Mai": 0.0, "Jun": 0.0,
+            "Jul": 0.0, "Ago": 0.0, "Set": 0.0, "Out": 0.0, "Nov": 0.0, "Dez": 0.0,
+            "Valor Mensal": 8.33, "Valor Anual": 100.0, "Cresc %": -98.50,
+        },
+    ])
+
+    html = build_consolidado_anual_table_html(resumo_df, hide_values=False)
+    assert "\n    " not in html  # Não pode gerar bloco de código Markdown no st.markdown
+    assert "Valor Mensal" in html
+    assert "Valor Anual" in html
+    assert "Cresc %" in html
+    assert "1.150,00" in html  # Mês recorde
+    assert "▲ +250,00%" in html
+    assert "▼ -98,50%" in html
+    assert "0,00%" in html
+    assert "8.650,00" in html  # Total acumulado anual
+    assert "3 anos" in html
+
+    html_hidden = build_consolidado_anual_table_html(resumo_df, hide_values=True)
+    assert "6.650,00" not in html_hidden
+    assert "••••••" in html_hidden
+
+
 def test_empty_unified_df_columns():
     import pandas as pd
     from utils.formatters import format_ticker_for_display

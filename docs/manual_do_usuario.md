@@ -25,7 +25,7 @@ Ao fazer o login, você será direcionado para a **Visão Geral** da sua carteir
 *   **Gráficos Interativos:** Veja visualmente como seu dinheiro está dividido entre diferentes classes de ativos (Ações, Fundos Imobiliários, Renda Fixa, Reits, etc.) e setores/segmentos da economia.
     *   **Para simplificar a visualização, os ativos do tipo ETF (Exchange Traded Funds) e Criptomoedas agora são agrupados em uma única categoria chamada "ETF/Cripto" nos gráficos de alocação.**
     *   **Detalhes Rápidos:** Passando o mouse por cima das fatias dos gráficos, você verá os detalhes e porcentagens de cada parte da sua carteira.
-    *   **Análise Detalhada (Novidade!):** Para uma visão ainda mais aprofundada, você pode **clicar nas fatias de alguns gráficos** de distribuição, como os de **Renda Variável por Setor** (para Ações, ETFs, BDRs, etc.) e **FIIs por Segmento. Ao clicar, uma pequena janela será exibida, mostrando a lista detalhada dos ativos que compõem aquela parte específica da sua carteira (por exemplo, todas as suas ações do setor de Tecnologia ou todos os seus FIIs do segmento de Shoppings), com a quantidade e o valor atual. Isso facilita a identificação rápida dos seus investimentos em cada área.
+    *   **Análise Detalhada (Novidade!):** Para uma visão ainda mais aprofundada, você pode **clicar nas fatias de alguns gráficos** de distribuição, como os de **Renda Variável por Setor** (para Ações, ETFs, BDRs, etc.) e **FIIs por Segmento. Ao clicar, uma pequena janela será exibida, mostrando a lista detalhada dos ativos que compõem aquela parte específica da sua carteira (por exemplo, todas as suas ações do setor de Tecnologia ou todos os FIIs do segmento de Shoppings), com a quantidade e o valor atual. Isso facilita a identificação rápida dos seus investimentos em cada área.
     *   A categorização dos Fundos Imobiliários (FIIs) por setor é continuamente atualizada para garantir que seus gráficos de alocação estejam sempre precisos, incluindo os ativos mais recentes.
 *   **Radar de Alocação (Atualizado e Mais Inteligente!):** Abaixo dos gráficos, você encontrará o "Radar de Alocação", uma ferramenta agora ainda mais poderosa que não apenas compara seus ativos atuais com seus objetivos de alocação, mas também **sugere de forma inteligente onde focar seus próximos aportes**.
 
@@ -146,14 +146,14 @@ Para quem busca entender a evolução dos seus rendimentos ao longo do tempo, ad
     *   **Ativo:** O nome do seu investimento (ex: VALE3, MXRF11).
     *   **Lado A (Mês/Ano):** O valor total de proventos recebidos daquele ativo no período do Lado A.
     *   **Lado B (Mês/Ano):** O valor total de proventos recebidos daquele ativo no período do Lado B.
-    *   **Diferença:** A diferença entre os valores do Lado B e do Lado A (ou seja, `Valor do Lado B - Valor do Lado A`). Esta coluna será exibida em **verde** se o valor do Lado B for igual ou maior que o do Lado A (indicando um crescimento ou manutenção) e em **vermelho** se o valor do Lado B for menor (indicando uma queda).
+    *   **Diferença:** A diferença entre os valores do Lado B e do Lado A (ou seja, `Valor do Lado B - Valor do Lado A`). Cette coluna será exibida em **verde** se o valor do Lado B for igual ou maior que o do Lado A (indicando um crescimento ou manutenção) e em **vermelho** se o valor do Lado B for menor (indicando uma queda).
 4.  No final da tabela, você verá os **Totais** de proventos para o Lado A, Lado B e a Diferença Total entre os dois períodos, facilitando uma visão geral do desempenho da sua carteira.
 
 Essa ferramenta é ideal para acompanhar a performance dos seus ativos e da sua carteira de renda passiva em diferentes momentos do ano ou entre anos.
 
 A aba de Proventos está organizada em três seções principales para facilitar sua análise:
 
-1.  **Histórico:** Veja mês a mês ou ano a ano quanto você já recebeu de dividendos, juros sobre capital próprio (JCP) ou rendimentos. Na tabela de resumo histórico anual, **uma nova coluna chamada "Cresc %" foi adicionada**, exibindo de forma clara o crescimento percentual ano a ano (YoY) do total recebido em relação ao ano anterior. Para facilitar a leitura rápida, os valores de crescimento são coloridos automaticamente: **em verde para crescimentos positivos (+)** e **em vermelho para quedas (-)**, seguindo o padrão do seu modo de privacidade se estiver ativado.
+1.  **Histórico (Tabela Consolidada e Moderna):** Veja mês a mês ou ano a ano quanto você já recebeu de dividendos, juros sobre capital próprio (JCP) ou rendimentos. Esta seção exibe uma tabela de resumo anual aprimorada, visualmente elegante e compacta, destacando claramente o mês recorde com um selo especial e oferecendo uma coluna dedicada **"Cresc %"** para o crescimento percentual ano a ano (YoY). Para facilitar a leitura rápida, os valores de crescimento utilizam cores intuitivas: **▲ em verde para crescimentos positivos (+)** e **▼ em vermelho para quedas (-)**. A tabela também apresenta a soma acumulada de todos os anos registrados, mantendo a consistência visual com os demais relatórios avançados da plataforma.
 
 2.  **Resumo de Recebimentos:** Esta seção foi aprimorada e agora conta com duas abas para diferentes perspectivas de análise:
     *   **Aba "📅 Evolução Anual":**
@@ -163,7 +163,7 @@ A aba de Proventos está organizada em três seções principales para facilitar
         *   **Proventos Dolarizados:** Se você possui investimentos internacionais (como Stocks e Reits) que pagam proventos em dólar, você encontrará um resumo separado desses valores (também contemplando a coluna de **"Cresc %"** com destaque visual), já convertidos para Reais (R$), nesta mesma aba.
 
     *   **Aba "📂 Distribuição por Classe":**
-        *   Cette aba oferece uma visão detalhada de como seus proventos estão distribuídos entre as diferentes classes de ativos (Ações, FIIs, Renda Fixa, etc.) para um mês e ano específicos.
+        *   Esta aba oferece uma visão detalhada de como seus proventos estão distribuídos entre as diferentes classes de ativos (Ações, FIIs, Renda Fixa, etc.) para um mês e ano específicos.
         *   **Filtros de Período:** Use as opções de seleção para escolher o **Ano** e o **Mês** que deseja analisar. Para sua conveniência, o sistema agora preenche automaticamente esses filtros com o **ano e o mês atual**, mostrando os dados mais recentes logo de cara. Você pode facilmente ajustá-los para explorar outros períodos.
         *   **Visão Geral dos Recebimentos:** Agora, na parte superior, você encontrará **dois painéis destacados**: um mostrando o **Total Recebido no Mês** (para o mês e o ano selecionados) e outro exibindo o **Total Acumulado no Ano** (todos os proventos recebidos até o momento no ano selecionado). Isso facilita a comparação rápida do seu rendimento mensal com o total anual.
         *   **Valores por Classe Detalhados:** A tabela de "Valores por Classe" foi aprimorada para oferecer uma análise mais completa. Ela agora exibe, para cada classe de ativo (Ações, FIIs, etc.), tanto o **valor e a porcentagem de proventos recebidos no mês selecionado** quanto o **valor e a porcentagem acumulados no ano selecionado**. Isso permite uma visão clara da contribuição de cada tipo de investimento tanto no período mensal quanto no anual. **Para uma análise ainda mais profunda, você pode clicar em qualquer linha desta tabela.** Ao fazer isso, uma nova janela pop-up será exibida, mostrando o **detalhamento por ativo** da classe selecionada, com os valores específicos de proventos que cada ativo dessa classe gerou no mês e no ano.
@@ -176,13 +176,13 @@ A aba de Proventos está organizada em três seções principales para facilitar
 
 #### Gerenciando Ativos e Proventos
 *   **Adicionar Novo Ativo:** Para registrar proventos de um ativo que ainda não está na sua lista ou para um novo ano, clique no botão "➕ Adicionar Ativo".
-*   **Editar ou Excluir Ativo Existente:** Se precisar ajustar os proventos de um ativo já cadastrado ou remover seus registros para um ano específico, utilize o menu suspenso "Editar Ativo" que aparece ao lado do botão de adicionar. Selecione o ativo desejado na lista para abrir a tela de edição. Lá, você poderá fazer as alterações necessárias. **Atenção:** Se optar por remover os proventos de um ativo para um ano específico, uma **janela de confirmação** será exibida. Isso garante que a exclusão seja intencional. Você precisará confirmar sua escolha para que a exclusão seja efetivada ou poderá cancelar a operação, se desejar.
+*   **Editar ou Excluir Ativo Existing:** Se precisar ajustar os proventos de um ativo já cadastrado ou remover seus registros para um ano específico, utilize o menu suspenso "Editar Ativo" que aparece ao lado do botão de adicionar. Selecione o ativo desejado na lista para abrir a tela de edição. Lá, você poderá fazer as alterações necessárias. **Atenção:** Se optar por remover os proventos de um ativo para um ano específico, uma **janela de confirmação** será exibida. Isso garante que a exclusão seja intencional. Você precisará confirmar sua escolha para que a exclusão seja efetivada ou poderá cancelar a operação, se desejar.
 
 ---
 
 **💡 Legenda:**
 *   **Valor Investido:** O total de dinheiro que você colocou em um ativo desde a primeira compra.
-*   **Valor Atual:** O valor de mercado que um ativo has hoje na sua carteira.
+*   **Valor Atual:** O valor de mercado que um ativo tem hoje na sua carteira.
 *   **Total Proventos:** A soma de todos os dividendos, juros e outros rendimentos que você recebeu de um ativo ao longo do tempo.
 *   **Retorno Total:** O ganho ou perda geral de um investimento, considerando tanto a valorização do preço quanto os proventos recebidos, exibido em valor monetário.
 *   **Perc. de Retorno:** A porcentagem de ganho ou perda total do seu investimento.
@@ -263,7 +263,7 @@ Você pode acessar esta funcionalidade de duas formas:
 
 ### O que você encontrará nesta tela?
 
-Ao acessar o **Crescimento Patrimonial**, seja como tela independente ou dentro do Report Executivo, você verá um panorama completo da sua evolução financeira:
+ Ao acessar o **Crescimento Patrimonial**, seja como tela independente ou dentro do Report Executivo, você verá um panorama completo da sua evolução financeira:
 
 *   **Cards de Resumo:** Na parte superior, você encontrará indicadores rápidos do seu patrimônio:
     *   **Saldo Atual:** Mostra o valor total da sua carteira no momento, exatamente como exibido na "Visão Geral" do sistema.

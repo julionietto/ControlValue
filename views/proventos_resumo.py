@@ -27,6 +27,130 @@ def format_provento(val):
     return f"{val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") if not pd.isna(val) and val != 0 else "0,00"
 
 
+def _fmt_provento_num(val, hide_values: bool = False) -> str:
+    if hide_values:
+        return "••••••"
+    if pd.isna(val) or val is None or float(val) == 0.0:
+        return "0,00"
+    return f"{float(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def build_consolidado_anual_table_html(resumo_df: pd.DataFrame, hide_values: bool = False) -> str:
+    """
+    Constrói uma tabela HTML moderna e compacta para o 'Consolidado por Ano',
+    seguindo a mesma linguagem visual de Proventos Dolarizados (card escuro,
+    badges coloridos em Cresc %, destaque no mês recorde e linha de total acumulado).
+    """
+    meses_cols = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
+    global_max_val = float(resumo_df[meses_cols].values.max()) if not resumo_df.empty else 0.0
+
+    rows_html = []
+    for _, row in resumo_df.iterrows():
+        ano_str = escape_html(str(row['Ano']))
+        cells = [
+            f'<td style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-family: monospace; font-size: 0.88rem; white-space: nowrap;">{ano_str}</td>'
+        ]
+
+        for m in meses_cols:
+            m_val = float(row[m] or 0.0)
+            m_fmt = _fmt_provento_num(m_val, hide_values=hide_values)
+            is_record_month = (not hide_values and m_val == global_max_val and global_max_val > 0)
+            if is_record_month:
+                cells.append(
+                    f'<td style="padding: 10px 8px; text-align: right; white-space: nowrap;">'
+                    f'<span style="display: inline-block; padding: 2px 6px; border-radius: 6px; background: rgba(0, 204, 150, 0.14); color: #00CC96; font-weight: 700; font-size: 0.84rem;">{m_fmt}</span>'
+                    f'</td>'
+                )
+            else:
+                m_color = "#6E7681" if (not hide_values and m_val == 0.0) else "#E6EDF3"
+                cells.append(
+                    f'<td style="padding: 10px 8px; text-align: right; color: {m_color}; font-size: 0.84rem; white-space: nowrap;">{m_fmt}</td>'
+                )
+
+        mensal_fmt = _fmt_provento_num(row['Valor Mensal'], hide_values=hide_values)
+        anual_fmt = _fmt_provento_num(row['Valor Anual'], hide_values=hide_values)
+        cresc_num = float(row.get('Cresc %', 0.0) or 0.0)
+        cresc_fmt = format_growth_pct(cresc_num, hide_values=hide_values)
+
+        if hide_values:
+            badge_bg, badge_color, badge_text = "rgba(255, 255, 255, 0.06)", "#9E9E9E", "••••••"
+        elif cresc_num > 0:
+            badge_bg, badge_color, badge_text = "rgba(0, 204, 150, 0.14)", "#00CC96", f"▲ {cresc_fmt}"
+        elif cresc_num < 0:
+            badge_bg, badge_color, badge_text = "rgba(239, 85, 59, 0.14)", "#EF553B", f"▼ {cresc_fmt}"
+        else:
+            badge_bg, badge_color, badge_text = "rgba(255, 255, 255, 0.06)", "#9E9E9E", cresc_fmt
+
+        cells.append(
+            f'<td style="padding: 10px 10px; text-align: right; font-weight: 600; color: #00CC96; font-size: 0.86rem; white-space: nowrap; border-left: 1px solid rgba(255,255,255,0.06);">{mensal_fmt}</td>'
+        )
+        cells.append(
+            f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.88rem; white-space: nowrap;">{anual_fmt}</td>'
+        )
+        cells.append(
+            f'<td style="padding: 10px 10px; text-align: right; white-space: nowrap;">'
+            f'<span style="display: inline-block; padding: 3px 8px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 600; font-size: 0.80rem;">{badge_text}</span>'
+            f'</td>'
+        )
+
+        rows_html.append(f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">{"".join(cells)}</tr>')
+
+    # Linha de totais acumulados por mês e total geral anual
+    footer_cells = [
+        '<td style="padding: 11px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.82rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
+    ]
+    for m in meses_cols:
+        col_sum = float(resumo_df[m].sum()) if not resumo_df.empty else 0.0
+        footer_cells.append(
+            f'<td style="padding: 11px 8px; text-align: right; font-weight: 600; color: #C9D1D9; font-size: 0.82rem; white-space: nowrap;">{_fmt_provento_num(col_sum, hide_values=hide_values)}</td>'
+        )
+
+    total_anual = float(resumo_df['Valor Anual'].sum()) if not resumo_df.empty else 0.0
+    qtd_anos = len(resumo_df)
+    anos_lbl = "1 ano" if qtd_anos == 1 else f"{qtd_anos} anos"
+
+    footer_cells.append(
+        '<td style="padding: 11px 10px; text-align: right; color: #9E9E9E; font-size: 0.82rem; border-left: 1px solid rgba(255,255,255,0.08);">—</td>'
+    )
+    footer_cells.append(
+        f'<td style="padding: 11px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.90rem; white-space: nowrap;">{_fmt_provento_num(total_anual, hide_values=hide_values)}</td>'
+    )
+    footer_cells.append(
+        f'<td style="padding: 11px 10px; text-align: right; font-size: 0.80rem; color: #9E9E9E; white-space: nowrap;">{anos_lbl}</td>'
+    )
+
+    header_cells = [
+        '<th style="padding: 11px 10px; text-align: center; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ano</th>'
+    ]
+    for m in meses_cols:
+        header_cells.append(
+            f'<th style="padding: 11px 8px; text-align: right; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">{m}</th>'
+        )
+    header_cells.append(
+        '<th style="padding: 11px 10px; text-align: right; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; border-left: 1px solid rgba(255,255,255,0.08);">Valor Mensal</th>'
+    )
+    header_cells.append(
+        '<th style="padding: 11px 10px; text-align: right; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Anual</th>'
+    )
+    header_cells.append(
+        '<th style="padding: 11px 10px; text-align: right; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Cresc %</th>'
+    )
+
+    return (
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow-x: auto; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22);">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        f'<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">{"".join(header_cells)}</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '<tfoot>'
+        f'<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">{"".join(footer_cells)}</tr>'
+        '</tfoot>'
+        '</table>'
+        '</div>'
+    )
+
+
 def build_proventos_dolarizados_table_html(resumo_us: pd.DataFrame, hide_values: bool = False) -> str:
     """
     Constrói uma tabela HTML compacta e estilizada para a seção 'Proventos Dolarizados',
@@ -255,41 +379,9 @@ def render_proventos_resumo_view():
         
         if not resumo_df.empty:
             hide_vals = st.session_state.get('hide_values', False)
-            meses_cols = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
-            display_resumo = resumo_df.copy()
-            for m in meses_cols: display_resumo[m] = display_resumo[m].apply(format_provento)
-            display_resumo['Valor Mensal'] = display_resumo['Valor Mensal'].apply(format_provento)
-            display_resumo['Valor Anual'] = display_resumo['Valor Anual'].apply(format_provento)
-            display_resumo['Cresc %'] = display_resumo['Cresc %'].apply(lambda v: format_growth_pct(v, hide_values=hide_vals))
-            display_resumo.rename(columns={'Valor Anual': 'Valor Anual '}, inplace=True)
-            
-            cols_resumo = ['Ano'] + meses_cols + ['Valor Mensal', 'Valor Anual ', 'Cresc %']
-            display_resumo = display_resumo[cols_resumo]
-            global_max_val = resumo_df[meses_cols].values.max()
-
-            def highlight_resumo_cells(s):
-                if s.name in meses_cols:
-                    return ['color: #00CC96' if (resumo_df.loc[i, s.name] == global_max_val and global_max_val > 0) else '' for i in s.index]
-                if s.name == 'Cresc %':
-                    styles = []
-                    for i in s.index:
-                        val_num = resumo_df.loc[i, 'Cresc %']
-                        if val_num > 0:
-                            styles.append('color: #00CC96')
-                        elif val_num < 0:
-                            styles.append('color: #EF553B')
-                        else:
-                            styles.append('')
-                    return styles
-                return ['' for _ in s]
-
-            st.dataframe(
-                display_resumo.style.apply(highlight_resumo_cells, axis=0)
-                              .set_properties(**{'text-align': 'center'}, subset=['Ano'])
-                              .set_properties(**{'text-align': 'right'}, subset=meses_cols + ['Valor Mensal', 'Valor Anual ', 'Cresc %'])
-                              .set_properties(**{'color': '#00CC96'}, subset=['Valor Mensal'])
-                              .set_properties(**{'color': '#3d9df3'}, subset=['Valor Anual ']),
-                hide_index=True, use_container_width=True
+            st.markdown(
+                build_consolidado_anual_table_html(resumo_df, hide_values=hide_vals),
+                unsafe_allow_html=True,
             )
 
             # ---- Proventos Stocks e Reits ----

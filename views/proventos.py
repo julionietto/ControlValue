@@ -172,45 +172,12 @@ def render_proventos_view():
             resumo_df = get_annual_proventos_summary(proventos_df, anos_disponiveis)
             
             if not resumo_df.empty:
+                from views.proventos_resumo import build_consolidado_anual_table_html
                 hide_vals = st.session_state.get('hide_values', False)
-                meses_cols = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
-                display_resumo = resumo_df.copy()
-                for m in meses_cols:
-                    display_resumo[m] = display_resumo[m].apply(format_provento)
-                display_resumo['Valor Mensal'] = display_resumo['Valor Mensal'].apply(format_provento)
-                display_resumo['Valor Anual'] = display_resumo['Valor Anual'].apply(format_provento)
-                display_resumo['Cresc %'] = display_resumo['Cresc %'].apply(lambda v: format_growth_pct(v, hide_values=hide_vals))
-                
-                display_resumo.rename(columns={'Valor Anual': 'Valor Anual '}, inplace=True)
-                
-                cols_resumo = ['Ano'] + meses_cols + ['Valor Mensal', 'Valor Anual ', 'Cresc %']
-                display_resumo = display_resumo[cols_resumo]
-
-                global_max_val = resumo_df[meses_cols].values.max()
-
-                def highlight_absolute_max(s):
-                    if s.name in meses_cols:
-                        idx_s = s.index
-                        res = []
-                        for i in idx_s:
-                            val_num = resumo_df.loc[i, s.name]
-                            res.append('color: #00CC96' if (val_num == global_max_val and global_max_val > 0) else '')
-                        return res
-                    if s.name == 'Cresc %':
-                        return [
-                            'color: #00CC96' if resumo_df.loc[i, 'Cresc %'] > 0
-                            else ('color: #EF553B' if resumo_df.loc[i, 'Cresc %'] < 0 else '')
-                            for i in s.index
-                        ]
-                    return ['' for _ in s]
-
-                styled_resumo = display_resumo.style.apply(highlight_absolute_max, axis=0) \
-                                              .set_properties(**{'text-align': 'center'}, subset=['Ano']) \
-                                              .set_properties(**{'text-align': 'right'}, subset=meses_cols + ['Valor Mensal', 'Valor Anual ', 'Cresc %']) \
-                                              .set_properties(**{'color': '#00CC96'}, subset=['Valor Mensal']) \
-                                              .set_properties(**{'color': '#3d9df3'}, subset=['Valor Anual '])
-
-                st.dataframe(styled_resumo, hide_index=True, use_container_width=True)
+                st.markdown(
+                    build_consolidado_anual_table_html(resumo_df, hide_values=hide_vals),
+                    unsafe_allow_html=True,
+                )
 
                 # ---- Tabela de Proventos Stocks e Reits ----
                 assets_df_all = db.get_all_assets(st.session_state.user_id) 
