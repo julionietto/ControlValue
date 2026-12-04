@@ -62,6 +62,33 @@ def infer_asset_type(ticker):
     else:
         return 'Reits'
 
+def compute_yoy_growth_pct(values):
+    """
+    Calcula o crescimento percentual ano a ano (YoY) para uma série ordenada cronologicamente.
+    Retorna 0.0 para o primeiro ano (sem referência anterior) ou quando o ano anterior for <= 0.
+    """
+    series = pd.Series(values, dtype=float).reset_index(drop=True)
+    prev = series.shift(1)
+    growth = []
+    for curr_val, prev_val in zip(series, prev):
+        if pd.isna(prev_val) or pd.isna(curr_val) or prev_val <= 0:
+            growth.append(0.0)
+        else:
+            growth.append(((curr_val - prev_val) / prev_val) * 100.0)
+    return pd.Series(growth, index=values.index if hasattr(values, "index") else range(len(growth)), dtype=float)
+
+
+def format_growth_pct(val, hide_values=False):
+    """Formata o crescimento percentual anual no padrão brasileiro (ex.: 0,00%, +246,62%, -12,50%)."""
+    if hide_values:
+        return "••••••"
+    if pd.isna(val) or val is None or abs(float(val)) < 1e-9:
+        return "0,00%"
+    val_f = float(val)
+    sinal = "+" if val_f > 0 else ""
+    return f"{sinal}{val_f:,.2f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 def get_annual_proventos_summary(proventos_df, anos_disponiveis):
     import datetime
     current_date = datetime.date.today()
@@ -102,7 +129,8 @@ def get_annual_proventos_summary(proventos_df, anos_disponiveis):
 
     resumo_df = pd.DataFrame(resumo_rows)
     if not resumo_df.empty:
-        resumo_df = resumo_df.sort_values('Ano_Int', ascending=True).drop(columns=['Ano_Int'])
+        resumo_df = resumo_df.sort_values('Ano_Int', ascending=True).drop(columns=['Ano_Int']).reset_index(drop=True)
+        resumo_df['Cresc %'] = compute_yoy_growth_pct(resumo_df['Valor Anual'])
     return resumo_df
 
 def parse_currency(val):

@@ -11,10 +11,11 @@ Este projeto apresenta um sistema avançado de Continuous Integration/Continuous
     *   Utiliza a IA (Gemini) para analisar o `git diff` e determinar de forma inteligente o tipo de incremento de versão (major, minor ou patch) conforme as boas práticas do Versionamento Semântico.
     *   Cria e gerencia o arquivo `.version` automaticamente, iniciando em `1.0.0` se não existir.
 *   **Geração de Mensagens de Commit por IA:** A inteligência artificial é empregada para gerar mensagens de commit concisas, claras e padronizadas, que incluem a nova versão do projeto.
-*   **Integração com Agente de Testes:** Antes de qualquer commit, o orquestrador invoca um `test_agent.py` para executar os testes do projeto. Se os testes falharem, o processamento de deploy é abortado, garantindo a integridade do código. A cobertura de testes foi expandida para incluir verificações robustas nas funcionalidades de autenticação, cenários de login por nome de usuário e e-mail, tratamento case-insensitive e de espaços em branco, testes de interface de usuário (UI) para aplicações Streamlit, além de um conjunto abrangente de testes unitários para o novo módulo de derivativos futuros. O `test_agent.py` gera um relatório detalhado em formato HTML, que é automaticamente aberto ao final do pipeline.
+*   **Integração com Agente de Testes:** Antes de qualquer commit, o orquestrador invoca um `test_agent.py` para executar os testes do projeto. Se os testes falharem, o processamento de deploy é abortado, garantindo a integridade do código. A cobertura de testes foi expandida para incluir verificações robustas nas funcionalidades de autenticação, cenários de login por nome de usuário e e-mail, tratamento case-insensitive e de espaços em branco, testes de interface de usuário (UI) para aplicações Streamlit, além de um conjunto abrangente de testes unitários para o novo módulo de derivativos futuros e funções de formatação e crescimento percentual (YoY). O `test_agent.py` gera um relatório detalhado em formato HTML, que é automaticamente aberto ao final do pipeline.
 *   **Integração com Agente de Documentação:** Após os testes, um `doc_agent.py` é executado para criar ou atualizar automaticamente a documentação do projeto, utilizando **diretrizes de contexto específicas** para cada tipo de documento (`README.md`, `docs/architecture.md`, `docs/manual_do_usuario.md`).
 *   **Geração de Relatórios Executivos Inteligentes por IA:** Um módulo `Report Executivo` utiliza a IA (Gemini API) para realizar uma análise macroeconômica personalizada do portfólio do investidor, inferindo perfil de risco, detectando objetivos patrimoniais, ativos sob pressão/desconto, aportes líquidos no ano corrente, proventos mensais e suporte a múltiplas moedas (e.g., USD), consolidando a análise na aba dedicada de **Crescimento Patrimonial** e gerando um PDF profissional.
 *   **Análise Aprofundada de Performance do Portfólio:** A interface da "Visão Geral" do portfólio inclui a aba **"Performance de Ativos"**, oferecendo métricas consolidadas como "Valor Investido", "Valor Atual", "Total Proventos", "Retorno Total", "Perc. de Retorno", "Yield On Cost (YOC)" e "Dividend Yield (DY)".
+*   **Crescimento Percentual Ano a Ano (YoY) em Proventos:** Módulos de visualização de proventos (BRL e USD) enriquecidos com a coluna "Cresc %" calculada automaticamente via utilitários dedicados (`compute_yoy_growth_pct` e `format_growth_pct`), destacando visualmente variações positivas (verde) e negativas (vermelho) alinhadas às diretrizes de privacidade de dados (`hide_values`).
 *   **Gestão Automatizada do Crescimento Patrimonial:** Rastreamento do **Pico Histórico**, virada e registro automático de saldo diário através de jobs de sincronização (`sync_job.py`) e interações na interface Streamlit.
 *   **Scanner Avançado de Derivativos e Futuros (Cash-Secured PUTs):** 
     *   Implementação do módulo especializado `opcoes_net_service.py`, que realiza consulta automatizada de cadeias de opções com suporte a sessões autenticadas no portal `opcoes.net.br` e fallback inteligente via modelo Black-Scholes para estimativa de Delta e Volatilidade Implícita.
@@ -79,7 +80,7 @@ Siga os passos abaixo para configurar o ambiente e começar a usar o agente:
 
     # Configurações de SMTP para envio de alertas e e-mails do sistema
     SMTP_EMAIL=SEU_EMAIL_SMTP_AQUI
-    SMTP_PASSWORD=SUA_SENHA_SMTP_AQUI
+    SMTP_PASSWORD=SEU_SENHA_SMTP_AQUI
     ```
     *Dica: Credenciais também podem ser fornecidas via `st.secrets` no Streamlit Cloud.*
 
@@ -118,10 +119,10 @@ O `auto_push.py` irá:
 *   `services.py`: Funções utilitárias de cotações de mercado (Yahoo Finance, Banco Central, lotes de indicadores).
 *   `services/executive_report_service.py`: Lógica de consolidação de portfólio, análise de IA e geração de relatórios em PDF.
 *   `db/`: Módulos de persistência (`connection.py`, `auth.py`, `assets.py`, `crescimento.py`, `dividends.py`, `options.py`, `ativos_precos.py`).
-*   `views/`: Controladores de interface Streamlit, incluindo `derivativos.py`, `derivativos_futuros.py`, `geral.py`, `proventos_resumo.py`, `report_executivo.py`, `admin_import_precos.py`, entre outros.
-*   `utils/`: Funções utilitárias e formatadores (`formatters.py`).
+*   `views/`: Controladores de interface Streamlit, incluindo `derivativos.py`, `derivativos_futuros.py`, `geral.py`, `proventos.py`, `proventos_resumo.py`, `report_executivo.py`, `admin_import_precos.py`, entre outros.
+*   `utils/`: Funções utilitárias e formatadores (`formatters.py`, incluindo cálculo YoY `compute_yoy_growth_pct` e formatação `format_growth_pct`).
 *   `docs/`: Documentação técnica (`architecture.md`, `manual_do_usuario.md`, relatórios PDF de exemplo e relatório de testes `test_report.html`).
-*   `tests/`: Suíte automatizada com 65+ testes unitários e de integração cobrindo serviços de opções, enriquecimento intraday B3, autenticação, preços e web scraping.
+*   `tests/`: Suíte automatizada com 65+ testes unitários e de integração cobrindo serviços de opções, enriquecimento intraday B3, autenticação, formatação YoY, preços e web scraping.
 
 ## Contribuição
 

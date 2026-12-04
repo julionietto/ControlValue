@@ -2,7 +2,12 @@
 import streamlit as st  # type: ignore
 import pandas as pd  # type: ignore
 import db
-from utils.formatters import get_annual_proventos_summary, infer_asset_type
+from utils.formatters import (
+    get_annual_proventos_summary,
+    infer_asset_type,
+    compute_yoy_growth_pct,
+    format_growth_pct,
+)
 from components.ui import render_top_header
 
 @st.cache_data(ttl=10)
@@ -79,26 +84,39 @@ def render_proventos_resumo_view():
         resumo_df = get_annual_proventos_summary(proventos_df, anos_disponiveis)
         
         if not resumo_df.empty:
+            hide_vals = st.session_state.get('hide_values', False)
             meses_cols = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
             display_resumo = resumo_df.copy()
             for m in meses_cols: display_resumo[m] = display_resumo[m].apply(format_provento)
             display_resumo['Valor Mensal'] = display_resumo['Valor Mensal'].apply(format_provento)
             display_resumo['Valor Anual'] = display_resumo['Valor Anual'].apply(format_provento)
+            display_resumo['Cresc %'] = display_resumo['Cresc %'].apply(lambda v: format_growth_pct(v, hide_values=hide_vals))
             display_resumo.rename(columns={'Valor Anual': 'Valor Anual '}, inplace=True)
             
-            cols_resumo = ['Ano'] + meses_cols + ['Valor Mensal', 'Valor Anual ']
+            cols_resumo = ['Ano'] + meses_cols + ['Valor Mensal', 'Valor Anual ', 'Cresc %']
             display_resumo = display_resumo[cols_resumo]
             global_max_val = resumo_df[meses_cols].values.max()
 
-            def highlight_absolute_max(s):
+            def highlight_resumo_cells(s):
                 if s.name in meses_cols:
                     return ['color: #00CC96' if (resumo_df.loc[i, s.name] == global_max_val and global_max_val > 0) else '' for i in s.index]
+                if s.name == 'Cresc %':
+                    styles = []
+                    for i in s.index:
+                        val_num = resumo_df.loc[i, 'Cresc %']
+                        if val_num > 0:
+                            styles.append('color: #00CC96')
+                        elif val_num < 0:
+                            styles.append('color: #EF553B')
+                        else:
+                            styles.append('')
+                    return styles
                 return ['' for _ in s]
 
             st.dataframe(
-                display_resumo.style.apply(highlight_absolute_max, axis=0)
+                display_resumo.style.apply(highlight_resumo_cells, axis=0)
                               .set_properties(**{'text-align': 'center'}, subset=['Ano'])
-                              .set_properties(**{'text-align': 'right'}, subset=meses_cols + ['Valor Mensal', 'Valor Anual '])
+                              .set_properties(**{'text-align': 'right'}, subset=meses_cols + ['Valor Mensal', 'Valor Anual ', 'Cresc %'])
                               .set_properties(**{'color': '#00CC96'}, subset=['Valor Mensal'])
                               .set_properties(**{'color': '#3d9df3'}, subset=['Valor Anual ']),
                 hide_index=True, use_container_width=True
@@ -114,10 +132,30 @@ def render_proventos_resumo_view():
                 
                 if not df_us_prov.empty:
                     resumo_us = df_us_prov.groupby('ano')['valor'].sum().reset_index().rename(columns={'ano': 'Ano', 'valor': 'Valor'})
+                    resumo_us['Ano_Int'] = resumo_us['Ano'].astype(int)
+                    resumo_us = resumo_us.sort_values('Ano_Int', ascending=True).drop(columns=['Ano_Int']).reset_index(drop=True)
                     resumo_us['Ano'] = resumo_us['Ano'].astype(str)
-                    display_us = resumo_us.sort_values('Ano', ascending=True).copy()
+                    resumo_us['Cresc %'] = compute_yoy_growth_pct(resumo_us['Valor'])
+
+                    display_us = resumo_us.copy()
                     display_us['Valor'] = display_us['Valor'].apply(format_provento)
-                    st.dataframe(display_us.style.set_properties(**{'text-align': 'center'}, subset=['Ano']).set_properties(**{'text-align': 'right'}, subset=['Valor']), hide_index=True, use_container_width=True)
+                    display_us['Cresc %'] = display_us['Cresc %'].apply(lambda v: format_growth_pct(v, hide_values=hide_vals))
+
+                    def highlight_us_cresc(s):
+                        if s.name == 'Cresc %':
+                            return [
+                                'color: #00CC96' if resumo_us.loc[i, 'Cresc %'] > 0
+                                else ('color: #EF553B' if resumo_us.loc[i, 'Cresc %'] < 0 else '')
+                                for i in s.index
+                            ]
+                        return ['' for _ in s]
+
+                    st.dataframe(
+                        display_us.style.apply(highlight_us_cresc, axis=0)
+                                  .set_properties(**{'text-align': 'center'}, subset=['Ano'])
+                                  .set_properties(**{'text-align': 'right'}, subset=['Valor', 'Cresc %']),
+                        hide_index=True, use_container_width=True
+                    )
                 else:
                     st.info("Nenhum provento de Stocks ou Reits registrado.")
 

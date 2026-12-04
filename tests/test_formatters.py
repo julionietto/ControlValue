@@ -87,6 +87,31 @@ def test_get_annual_proventos_summary():
         expected_anual += 500.0
     assert row_current["Valor Anual"] == expected_anual
     assert row_current["Valor Mensal"] == 120.0  # (120 * current_month) / current_month
+    assert row_past["Cresc %"] == 0.0
+    assert row_current["Cresc %"] == pytest.approx(((expected_anual - 120.0) / 120.0) * 100.0)
+
+
+def test_compute_yoy_growth_pct_and_formatting():
+    import pandas as pd
+    from utils.formatters import compute_yoy_growth_pct, format_growth_pct
+
+    # Exemplo do usuário: 2018 = 1900 (0%), 2019 = 6650 (+250%), 2020 = 3325 (-50%), 2021 = 0, 2022 = 1000 (prev 0 -> 0%)
+    s = pd.Series([1900.0, 6650.0, 3325.0, 0.0, 1000.0])
+    growth = compute_yoy_growth_pct(s)
+
+    assert growth.iloc[0] == 0.0
+    assert growth.iloc[1] == pytest.approx(250.0)
+    assert growth.iloc[2] == pytest.approx(-50.0)
+    assert growth.iloc[3] == pytest.approx(-100.0)
+    assert growth.iloc[4] == 0.0
+
+    # Formatação BR e modo privacidade
+    assert format_growth_pct(0.0) == "0,00%"
+    assert format_growth_pct(None) == "0,00%"
+    assert format_growth_pct(250.0) == "+250,00%"
+    assert format_growth_pct(1234.56) == "+1.234,56%"
+    assert format_growth_pct(-96.1) == "-96,10%"
+    assert format_growth_pct(250.0, hide_values=True) == "••••••"
 
 
 def test_empty_unified_df_columns():
