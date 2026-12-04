@@ -3,8 +3,199 @@ import streamlit as st  # type: ignore
 import pandas as pd  # type: ignore
 import db
 import services as svc
-from utils.formatters import format_ticker_for_display
+from utils.formatters import format_ticker_for_display, format_growth_pct, escape_html
 from components.ui import render_top_header
+from views.proventos_futuro import build_proventos_provisionados_table_html
+
+
+def _fmt_hist_num(val, hide_values: bool = False) -> str:
+    if hide_values:
+        return "••••••"
+    if pd.isna(val) or val is None or float(val) == 0.0:
+        return "0,00"
+    return f"{float(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def build_historico_mensal_table_html(
+    pivot_df: pd.DataFrame,
+    totais_row: pd.Series,
+    active_tickers: set,
+    ano: int,
+    anos_disponiveis: list[int],
+    proventos_df: pd.DataFrame,
+    hide_values: bool = False,
+    now_dt=None,
+) -> str:
+    """
+    Constrói a tabela HTML moderna e compacta do 'Histórico Mensal' (14 colunas),
+    sem barra de rolagem lateral, preservando destaques de ativos vendidos (vermelho),
+    mês corrente (laranja), linha de TOTAL, badges de CRESCIMENTO YoY e VALOR MÉDIO.
+    """
+    meses_nomes_dict = {
+        1: 'Janeiro', 2: 'Fevereiro', 3: 'Março', 4: 'Abril',
+        5: 'Maio', 6: 'Junho', 7: 'Julho', 8: 'Agosto',
+        9: 'Setembro', 10: 'Outubro', 11: 'Novembro', 12: 'Dezembro',
+    }
+    meses_ordem = list(meses_nomes_dict.values())
+    col_order = meses_ordem + ['Valor Anual']
+
+    now = now_dt if now_dt is not None else pd.Timestamp.now()
+    is_current_year = (int(ano) == int(now.year))
+    current_month_name = meses_nomes_dict.get(int(now.month))
+
+    # Cabeçalho compacto (14 colunas: ATIVO + 12 meses + TOTAL)
+    header_cells = [
+        '<th style="padding: 10px 8px; text-align: center; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ativo</th>'
+    ]
+    for mes in meses_ordem:
+        hdr_color = "#FFA726" if (is_current_year and mes == current_month_name) else "#9E9E9E"
+        header_cells.append(
+            f'<th style="padding: 10px 5px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: {hdr_color}; white-space: nowrap;">{mes[:3]}</th>'
+        )
+    header_cells.append(
+        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; border-left: 1px solid rgba(255,255,255,0.08);">Total</th>'
+    )
+
+    # Linhas dos ativos
+    rows_html = []
+    for orig_ticker, row_vals in pivot_df.iterrows():
+        is_active = orig_ticker in active_tickers
+        ativo_disp = escape_html(str(format_ticker_for_display(orig_ticker)))
+        is_sold_curr = (not is_active and is_current_year)
+
+        ticker_color = "#EF553B" if is_sold_curr else "#FFFFFF"
+        cells = [
+            f'<td style="padding: 9px 8px; text-align: center; font-weight: 700; color: {ticker_color}; font-family: monospace; font-size: 0.80rem; white-space: nowrap;">{ativo_disp}</td>'
+        ]
+
+        for mes in meses_ordem:
+            v_num = float(row_vals[mes] or 0.0)
+            v_fmt = _fmt_hist_num(v_num, hide_values=hide_values)
+            if is_current_year and mes == current_month_name:
+                val_style = "color: #FFA726; font-weight: 700;"
+            elif is_sold_curr:
+                val_style = "color: #EF553B;"
+            elif not hide_values and v_num == 0.0:
+                val_style = "color: #6E7681;"
+            else:
+                val_style = "color: #E6EDF3;"
+            cells.append(
+                f'<td style="padding: 9px 5px; text-align: right; font-size: 0.77rem; white-space: nowrap; {val_style}">{v_fmt}</td>'
+            )
+
+        anual_fmt = _fmt_hist_num(row_vals['Valor Anual'], hide_values=hide_values)
+        anual_color = "#EF553B" if is_sold_curr else "#3d9df3"
+        cells.append(
+            f'<td style="padding: 9px 8px; text-align: right; font-weight: 700; color: {anual_color}; font-size: 0.80rem; white-space: nowrap; border-left: 1px solid rgba(255,255,255,0.06);">{anual_fmt}</td>'
+        )
+        rows_html.append(f'<tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">{"".join(cells)}</tr>')
+
+    # Rodapé: TOTAL, CRESCIMENTO YoY e VALOR MÉDIO
+    footer_rows = []
+
+    # 1. Linha TOTAL
+    tot_cells = [
+        '<td style="padding: 10px 8px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.75rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
+    ]
+    for col in col_order:
+        v_fmt = _fmt_hist_num(totais_row[col], hide_values=hide_values)
+        if col == 'Valor Anual':
+            tot_cells.append(
+                f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.82rem; white-space: nowrap; border-left: 1px solid rgba(255,255,255,0.08);">{v_fmt}</td>'
+            )
+        else:
+            col_c = "#FFA726" if (is_current_year and col == current_month_name) else "#FFFFFF"
+            tot_cells.append(
+                f'<td style="padding: 10px 5px; text-align: right; font-weight: 700; color: {col_c}; font-size: 0.76rem; white-space: nowrap;">{v_fmt}</td>'
+            )
+    footer_rows.append(
+        f'<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">{"".join(tot_cells)}</tr>'
+    )
+
+    ano_mais_antigo = min(anos_disponiveis) if anos_disponiveis else int(ano)
+    if int(ano) > ano_mais_antigo:
+        # 2. Linha CRESCIMENTO (YoY por mês e anual)
+        df_prev = proventos_df[proventos_df['ano'] == int(ano) - 1]
+        pivot_prev = (
+            df_prev.pivot_table(index='ticker', columns='mes', values='valor', aggfunc='sum')
+            .fillna(0)
+            .rename(columns=meses_nomes_dict)
+            if not df_prev.empty
+            else pd.DataFrame()
+        )
+        for m in meses_ordem:
+            if m not in pivot_prev.columns:
+                pivot_prev[m] = 0.0
+        totais_prev = pivot_prev[meses_ordem].sum(axis=0) if not pivot_prev.empty else pd.Series({m: 0.0 for m in meses_ordem})
+        tot_prev_full = totais_prev.copy()
+        tot_prev_full['Valor Mensal'] = float(totais_prev.sum()) / 12.0
+        tot_prev_full['Valor Anual'] = float(totais_prev.sum())
+
+        cresc_cells = [
+            '<td style="padding: 9px 8px; text-align: center; font-weight: 700; color: #C9D1D9; font-size: 0.70rem; text-transform: uppercase; white-space: nowrap;">Crescimento</td>'
+        ]
+        for col in col_order:
+            val_curr = float(totais_row[col] or 0.0)
+            val_prev = float(tot_prev_full[col] or 0.0)
+            border_l = " border-left: 1px solid rgba(255,255,255,0.08);" if col == 'Valor Anual' else ""
+            pad_x = "8px" if col == 'Valor Anual' else "4px"
+
+            if hide_values:
+                badge_bg, badge_color, badge_txt = "rgba(255,255,255,0.06)", "#9E9E9E", "••••"
+            elif val_prev > 0:
+                pct = ((val_curr / val_prev) - 1.0) * 100.0
+                badge_txt = format_growth_pct(pct, hide_values=False)
+                if pct > 0:
+                    badge_bg, badge_color = "rgba(0, 204, 150, 0.14)", "#00CC96"
+                elif pct < 0:
+                    badge_bg, badge_color = "rgba(239, 85, 59, 0.14)", "#EF553B"
+                else:
+                    badge_bg, badge_color = "rgba(255,255,255,0.06)", "#9E9E9E"
+            else:
+                badge_bg, badge_color, badge_txt = "rgba(255,255,255,0.06)", "#9E9E9E", "0,00%"
+
+            cresc_cells.append(
+                f'<td style="padding: 9px {pad_x}; text-align: right; white-space: nowrap;{border_l}">'
+                f'<span style="display: inline-block; padding: 2px 5px; border-radius: 999px; background: {badge_bg}; color: {badge_color}; font-weight: 600; font-size: 0.68rem;">{badge_txt}</span>'
+                f'</td>'
+            )
+        footer_rows.append(
+            f'<tr style="background: rgba(255,255,255,0.03); border-top: 1px solid rgba(255,255,255,0.08);">{"".join(cresc_cells)}</tr>'
+        )
+
+        # 3. Linha VALOR MÉDIO acumulado
+        media_cells = [
+            '<td style="padding: 9px 8px; text-align: center; font-weight: 700; color: #C9D1D9; font-size: 0.70rem; text-transform: uppercase; white-space: nowrap;">Valor Médio</td>'
+        ]
+        mes_limite = int(now.month) if is_current_year else 12
+        for i, _m in enumerate(meses_ordem):
+            if i < mes_limite:
+                media_mes = float(totais_row[meses_ordem[:i + 1]].sum()) / (i + 1)
+                media_cells.append(
+                    f'<td style="padding: 9px 5px; text-align: right; font-weight: 600; color: #00CC96; font-size: 0.75rem; white-space: nowrap;">{_fmt_hist_num(media_mes, hide_values=hide_values)}</td>'
+                )
+            else:
+                media_cells.append(
+                    '<td style="padding: 9px 5px; text-align: right; color: #6E7681; font-size: 0.75rem;">—</td>'
+                )
+        media_cells.append(
+            '<td style="padding: 9px 8px; text-align: right; color: #6E7681; font-size: 0.75rem; border-left: 1px solid rgba(255,255,255,0.08);">—</td>'
+        )
+        footer_rows.append(
+            f'<tr style="background: rgba(0, 204, 150, 0.06); border-top: 1px solid rgba(255,255,255,0.08);">{"".join(media_cells)}</tr>'
+        )
+
+    return (
+        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-top: 12px; margin-bottom: 12px;">'
+        '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
+        '<thead>'
+        f'<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">{"".join(header_cells)}</tr>'
+        '</thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        f'<tfoot>{"".join(footer_rows)}</tfoot>'
+        '</table>'
+        '</div>'
+    )
 
 def obter_dados_consulta_comparativa(proventos_df, ano_a, mes_a, ano_b, mes_b):
     """
@@ -73,47 +264,16 @@ def render_proventos_historico_view():
             if prov_df.empty:
                 st.info("Nenhum provento provisionado futuro encontrado.")
             else:
-                prov_df['data_com'] = pd.to_datetime(prov_df['data_com']).dt.strftime('%d/%m/%Y')
-                prov_df['data_pagamento'] = pd.to_datetime(prov_df['data_pagamento']).dt.strftime('%d/%m/%Y')
-                prov_df['ticker'] = prov_df['ticker'].str.replace('.SA', '', regex=False)
-                prov_df['Total a Receber'] = prov_df['valor'] * prov_df['quantidade_elegivel']
-                
-                prov_df = prov_df.rename(columns={
-                    'ticker': 'Ativo', 'tipo': 'Tipo', 'data_com': 'Data Com',
-                    'data_pagamento': 'Data Pagamento', 'valor': 'Valor Cota (R$)',
-                    'quantidade_elegivel': 'Qtd (Data Com)'
-                })
-                
-                cols_to_drop = [c for c in ['id', 'user_id'] if c in prov_df.columns]
-                prov_df = prov_df.drop(columns=cols_to_drop)
-                
                 is_hidden = st.session_state.get('hide_values', False)
-                total_provisionado = prov_df['Total a Receber'].sum()
-                
-                if is_hidden:
-                    prov_df['Valor Cota (R$)'] = "R$ ••••••"
-                    prov_df['Qtd (Data Com)'] = "••••••"
-                    prov_df['Total a Receber'] = "R$ ••••••"
-                    
-                if is_hidden:
-                    styled_prov = prov_df.style.set_properties(**{'text-align': 'center'})
-                else:
-                    styled_prov = prov_df.style.format({
-                            'Valor Cota (R$)': 'R$ {:.4f}',
-                            'Qtd (Data Com)': '{:,.0f}',
-                            'Total a Receber': 'R$ {:.2f}'
-                        }).set_properties(**{'text-align': 'center'})
-                    
-                st.dataframe(styled_prov, use_container_width=True, hide_index=True)
-                
-                col_f1, col_f2 = st.columns([1, 1])
+                st.markdown(
+                    build_proventos_provisionados_table_html(prov_df, hide_values=is_hidden),
+                    unsafe_allow_html=True,
+                )
+                col_f1, _ = st.columns([0.25, 0.75])
                 with col_f1:
                     if st.button("Fechar Tabela", use_container_width=True):
                         st.session_state.show_investidor10_results = False
                         st.rerun()
-                with col_f2:
-                    total_fmt = "R$ ••••••" if is_hidden else f"R$ {total_provisionado:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-                    st.markdown(f"<div style='text-align: right; font-size: 1.2rem; font-weight: bold; color: #00CC96; padding-top: 5px;'>Total: {total_fmt}</div>", unsafe_allow_html=True)
         st.markdown("---")
 
     proventos_df = db.get_proventos(st.session_state.user_id)
@@ -316,146 +476,24 @@ def render_proventos_historico_view():
     pivot_df = pivot_df[meses_ordem + ['Valor Mensal', 'Valor Anual']]
     totais_row = pivot_df.sum(axis=0)
     
-    display_df = pivot_df.copy()
-    for col in display_df.columns: display_df[col] = display_df[col].apply(format_provento)
-    display_df = display_df.reset_index()
+    display_df = pivot_df.reset_index()
     display_df['OriginalTicker'] = display_df['ticker']
-    display_df['ticker'] = display_df['ticker'].apply(format_ticker_for_display)
-    display_df.rename(columns={'ticker': 'Ativo'}, inplace=True)
-    
-    def style_row(row):
-        is_active = row['OriginalTicker'] in active_tickers
-        now = pd.Timestamp.now()
-        is_current_year = (ano == now.year)
-        current_month_name = meses_nomes_dict.get(now.month)
-        
-        styles = []
-        for col in row.index:
-            col_styles = []
-            
-            # Destaca os valores do mês atual com fonte laranja (se ano corrente)
-            if is_current_year and col == current_month_name:
-                col_styles.append('color: #FFA726; font-weight: bold;')
-            # Cor da fonte/texto para inativos (ano corrente) ou colorização padrão
-            elif not is_active and is_current_year:
-                col_styles.append('color: #EF553B')
-            else:
-                if col == 'Valor Anual':
-                    col_styles.append('color: #3d9df3')
-            
-            styles.append('; '.join(col_styles))
-        return styles
 
-    # Gerar a tabela unificada em HTML
-    html_table = []
-    html_table.append('<table class="custom-table" style="width: 100%; border-collapse: collapse; border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; margin-top: 15px; margin-bottom: 15px;">')
-    
-    # Cabeçalho da tabela
-    html_table.append('  <thead>')
-    html_table.append('    <tr style="background-color: var(--table-header-bg);">')
-    html_table.append('      <th style="padding: 12px 16px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; color: var(--text-secondary); text-align: center; border-bottom: 1px solid var(--border-color);">Ativo</th>')
-    for mes in meses_ordem:
-        html_table.append(f'      <th style="padding: 12px 16px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; color: var(--text-secondary); text-align: center; border-bottom: 1px solid var(--border-color);">{mes[:3].upper()}</th>')
-    html_table.append('      <th style="padding: 12px 16px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; color: var(--text-secondary); text-align: center; border-bottom: 1px solid var(--border-color);">Total</th>')
-    html_table.append('    </tr>')
-    html_table.append('  </thead>')
-    
-    # Corpo da tabela
-    html_table.append('  <tbody>')
-    
     now = pd.Timestamp.now()
-    is_current_year = (ano == now.year)
-    current_month_name = meses_nomes_dict.get(now.month)
-    
-    # Linhas dos Ativos
-    for idx, row in display_df.iterrows():
-        orig_ticker = row['OriginalTicker']
-        is_active = orig_ticker in active_tickers
-        
-        row_style = 'background-color: var(--bg-card);'
-        ticker_style = 'text-align: center; font-weight: bold; color: var(--text-primary); font-family: monospace;'
-        
-        if not is_active and is_current_year:
-            default_val_color = 'color: #EF553B;'
-            ticker_style = 'text-align: center; font-weight: bold; color: #EF553B; font-family: monospace;'
-        else:
-            default_val_color = 'color: var(--text-primary);'
-        
-        html_table.append(f'    <tr style="{row_style} transition: background-color 0.2s ease;">')
-        html_table.append(f'      <td style="padding: 14px 16px; border-bottom: 1px solid var(--border-color); {ticker_style}">{row["Ativo"]}</td>')
-        
-        for mes in meses_ordem:
-            if is_current_year and mes == current_month_name:
-                val_color = 'color: #FFA726; font-weight: bold;'
-            else:
-                val_color = default_val_color
-            html_table.append(f'      <td style="padding: 14px 16px; border-bottom: 1px solid var(--border-color); text-align: right; {val_color}">{row[mes]}</td>')
-        
-        html_table.append(f'      <td style="padding: 14px 16px; border-bottom: 1px solid var(--border-color); text-align: right; color: #3d9df3; font-weight: 500;">{row["Valor Anual"]}</td>')
-        html_table.append('    </tr>')
-    
-    # Linha TOTAL
-    html_table.append('    <tr style="font-weight: bold;">')
-    html_table.append('      <td style="padding: 14px 16px; background-color: var(--table-header-bg); border-top: 3px solid var(--border-color); border-bottom: 1px solid var(--border-color); text-align: center; color: var(--text-primary); font-size: 0.8rem; font-weight: bold; text-transform: uppercase;">TOTAL</td>')
-    for col in col_order:
-        val_fmt = format_provento(totais_row[col])
-        if col == 'Valor Anual':
-            color_total = 'color: #3d9df3;'
-        else:
-            color_total = 'color: var(--text-primary);'
-        html_table.append(f'      <td style="padding: 14px 16px; background-color: var(--table-header-bg); border-top: 3px solid var(--border-color); border-bottom: 1px solid var(--border-color); text-align: right; {color_total}">{val_fmt}</td>')
-    html_table.append('    </tr>')
-    
-    ano_mais_antigo = min(anos_disponiveis)
-    if ano > ano_mais_antigo:
-        # Linha PERCENTUAL DE CRESCIMENTO
-        df_prev = proventos_df[proventos_df['ano'] == ano - 1]
-        pivot_prev = df_prev.pivot_table(index='ticker', columns='mes', values='valor', aggfunc='sum').fillna(0).rename(columns=meses_nomes_dict)
-        for m in meses_ordem:
-            if m not in pivot_prev.columns: pivot_prev[m] = 0.0
-        totais_prev = pivot_prev[meses_ordem].sum(axis=0)
-        tot_prev_full = totais_prev.copy()
-        tot_prev_full['Valor Mensal'], tot_prev_full['Valor Anual'] = totais_prev.sum() / 12, totais_prev.sum()
-        
-        html_table.append('    <tr>')
-        html_table.append('      <td style="padding: 14px 16px; background-color: var(--table-row-hover); border-bottom: 1px solid var(--border-color); text-align: center; font-size: 0.8rem; font-weight: bold; color: var(--text-primary); text-transform: uppercase;">CRESCIMENTO</td>')
-        
-        for col in col_order:
-            val_curr, val_prev = totais_row[col], tot_prev_full[col]
-            if st.session_state.get('hide_values', False):
-                val_str = "••••••"
-                style_val = 'color: var(--text-secondary); text-align: right;'
-            elif val_prev > 0:
-                pct = ((val_curr / val_prev) - 1) * 100
-                color = "#00CC96" if pct >= 0 else "#EF553B"
-                val_str = f"{pct:,.2f}%".replace('.', ',')
-                style_val = f'color: {color}; text-align: right; font-weight: bold;'
-            else:
-                val_str = "0,00%"
-                style_val = 'color: var(--text-secondary); text-align: right;'
-            
-            html_table.append(f'      <td style="padding: 14px 16px; background-color: var(--table-row-hover); border-bottom: 1px solid var(--border-color); {style_val}">{val_str}</td>')
-        html_table.append('    </tr>')
-        
-        # Linha MÉDIA ACUMULADA (Renomeada para VALOR MÉDIO)
-        html_table.append('    <tr style="font-weight: bold;">')
-        html_table.append('      <td style="padding: 14px 16px; background-color: var(--table-header-bg); border-bottom: 1px solid var(--border-color); text-align: center; color: var(--text-primary); font-size: 0.8rem; font-weight: bold; white-space: nowrap; text-transform: uppercase;">VALOR MÉDIO</td>')
-        
-        mes_limite = now.month if ano == now.year else 12
-        for i, m in enumerate(meses_ordem):
-            if i < mes_limite:
-                media_mes = totais_row[meses_ordem[:i+1]].sum() / (i+1)
-                html_table.append(f'      <td style="padding: 14px 16px; background-color: var(--table-header-bg); border-bottom: 1px solid var(--border-color); text-align: right; color: #00CC96;">{format_provento(media_mes)}</td>')
-            else:
-                html_table.append(f'      <td style="padding: 14px 16px; background-color: var(--table-header-bg); border-bottom: 1px solid var(--border-color);"></td>')
-        
-        html_table.append('      <td style="padding: 14px 16px; background-color: var(--table-header-bg); border-bottom: 1px solid var(--border-color);"></td>')
-        html_table.append('    </tr>')
-        
-    html_table.append('  </tbody>')
-    html_table.append('</table>')
-    
-    st.write('\n'.join(html_table), unsafe_allow_html=True)
+    is_hidden = st.session_state.get('hide_values', False)
+    st.markdown(
+        build_historico_mensal_table_html(
+            pivot_df=pivot_df,
+            totais_row=totais_row,
+            active_tickers=active_tickers,
+            ano=ano,
+            anos_disponiveis=anos_disponiveis,
+            proventos_df=proventos_df,
+            hide_values=is_hidden,
+            now_dt=now,
+        ),
+        unsafe_allow_html=True,
+    )
     
     # Controles de Adição, Consulta Comparativa e Edição
     st.markdown("")

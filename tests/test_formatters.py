@@ -236,6 +236,105 @@ def test_build_ranking_pagadores_table_and_chart():
     assert all(t == "••••" for t in fig_hidden.data[0].text)
 
 
+def test_build_proventos_provisionados_table_html():
+    import pandas as pd
+    from views.proventos_futuro import build_proventos_provisionados_table_html
+
+    prov_df = pd.DataFrame([
+        {
+            "ticker": "BBAS3.SA",
+            "tipo": "JCP",
+            "data_com": "2026-12-10",
+            "data_pagamento": "2026-12-22",
+            "valor": 0.4521,
+            "quantidade_elegivel": 1000,
+        },
+        {
+            "ticker": "HGLG11.SA",
+            "tipo": "Rendimento",
+            "data_com": "2026-11-30",
+            "data_pagamento": "2026-12-15",
+            "valor": 1.1000,
+            "quantidade_elegivel": 100,
+        },
+    ])
+
+    html = build_proventos_provisionados_table_html(prov_df, hide_values=False)
+    assert "\n    " not in html
+    assert "BBAS3" in html
+    assert "HGLG11" in html
+    assert "JCP" in html
+    assert "Rendimento" in html
+    assert "10/12/2026" in html
+    assert "22/12/2026" in html
+    assert "R$ 0,4521" in html
+    assert "1.000" in html
+    assert "R$ 452,10" in html
+    assert "R$ 562,10" in html  # Total: 452.10 + 110.00
+    assert "2 proventos" in html
+
+    html_hidden = build_proventos_provisionados_table_html(prov_df, hide_values=True)
+    assert "R$ 452,10" not in html_hidden
+    assert "R$ ••••••" in html_hidden
+
+
+def test_build_historico_mensal_table_html():
+    import pandas as pd
+    from views.proventos_historico import build_historico_mensal_table_html
+
+    meses = [
+        'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+        'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+    ]
+    pivot_df = pd.DataFrame(
+        [
+            [200.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 300.0, 41.67, 500.0],
+            [50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.17, 50.0],
+        ],
+        index=["BBAS3.SA", "SOLD3.SA"],
+        columns=meses + ["Valor Mensal", "Valor Anual"],
+    )
+    totais_row = pivot_df.sum(axis=0)
+    proventos_df = pd.DataFrame([
+        {"ano": 2025, "mes": 1, "ticker": "BBAS3.SA", "valor": 100.0},
+        {"ano": 2026, "mes": 1, "ticker": "BBAS3.SA", "valor": 200.0},
+        {"ano": 2026, "mes": 1, "ticker": "SOLD3.SA", "valor": 50.0},
+        {"ano": 2026, "mes": 12, "ticker": "BBAS3.SA", "valor": 300.0},
+    ])
+
+    html = build_historico_mensal_table_html(
+        pivot_df=pivot_df,
+        totais_row=totais_row,
+        active_tickers={"BBAS3.SA"},
+        ano=2026,
+        anos_disponiveis=[2025, 2026],
+        proventos_df=proventos_df,
+        hide_values=False,
+        now_dt=pd.Timestamp("2026-12-04"),
+    )
+    assert "\n    " not in html
+    assert "BBAS3" in html
+    assert "SOLD3" in html
+    assert "#EF553B" in html  # Ativo vendido em vermelho no ano corrente
+    assert "#FFA726" in html  # Mês corrente (Dezembro) em laranja
+    assert "550,00" in html  # Total anual
+    assert "+150,00%" in html  # Janeiro 250 vs 100 -> +150%
+    assert "Valor Médio" in html
+
+    html_hidden = build_historico_mensal_table_html(
+        pivot_df=pivot_df,
+        totais_row=totais_row,
+        active_tickers={"BBAS3.SA"},
+        ano=2026,
+        anos_disponiveis=[2025, 2026],
+        proventos_df=proventos_df,
+        hide_values=True,
+        now_dt=pd.Timestamp("2026-12-04"),
+    )
+    assert "550,00" not in html_hidden
+    assert "••••••" in html_hidden
+
+
 def test_empty_unified_df_columns():
     import pandas as pd
     from utils.formatters import format_ticker_for_display
