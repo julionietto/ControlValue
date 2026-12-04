@@ -35,10 +35,15 @@ def _fmt_row_id(val) -> str:
         return str(val).strip()
 
 
-def build_meus_ativos_table_html(unified_df: pd.DataFrame, hide_values: bool = False) -> str:
+def build_meus_ativos_table_html(
+    unified_df: pd.DataFrame,
+    hide_values: bool = False,
+    max_visible_rows: int = 10,
+) -> str:
     """
     Constrói a tabela HTML estilizada e clicável de 'Meus Ativos' (com ícone ✏️ por linha),
-    sem scroll lateral, com badges de orientação (COMPRA/AGUARDE) e rodapé de total consolidado.
+    sem scroll lateral, com scroll vertical (padrão 10 registros + cabeçalho e Total fixos),
+    badges de orientação (COMPRA/AGUARDE) e rodapé de total consolidado.
     """
     rows_html = []
     total_valor = 0.0
@@ -112,29 +117,40 @@ def build_meus_ativos_table_html(unified_df: pd.DataFrame, hide_values: bool = F
     qtd_ativos = len(unified_df)
     ativos_lbl = "1 ativo" if qtd_ativos == 1 else f"{qtd_ativos} ativos"
 
+    has_vscroll = bool(max_visible_rows and max_visible_rows > 0)
+    if has_vscroll:
+        max_h_px = 38 + (int(max_visible_rows) * 41) + 42
+        wrap_overflow = f"max-height: {max_h_px}px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;"
+        th_sticky = "position: sticky; top: 0; z-index: 2; background: #141922; box-shadow: inset 0 -1px 0 rgba(255,255,255,0.10);"
+        tf_sticky = "position: sticky; bottom: 0; z-index: 2; background: #101d2d; box-shadow: inset 0 1px 0 rgba(61, 157, 243, 0.30);"
+    else:
+        wrap_overflow = "overflow: hidden;"
+        th_sticky = "background: rgba(255,255,255,0.05);"
+        tf_sticky = "background: rgba(61, 157, 243, 0.10);"
+
     return (
-        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-bottom: 10px;">'
+        f'<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; {wrap_overflow} background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-bottom: 10px;">'
         '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
         '<thead>'
-        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
-        '<th style="padding: 10px 6px; text-align: center; font-size: 0.72rem; color: #9E9E9E; width: 38px;">✏️</th>'
-        '<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ativo</th>'
-        '<th style="padding: 10px 8px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Tipo</th>'
-        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Quantidade</th>'
-        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Cotação Atual</th>'
-        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Atualizado</th>'
-        '<th style="padding: 10px 8px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Orientação</th>'
-        '<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Peso %</th>'
+        '<tr style="border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        f'<th style="padding: 10px 6px; text-align: center; font-size: 0.72rem; color: #9E9E9E; width: 38px; {th_sticky}">✏️</th>'
+        f'<th style="padding: 10px 10px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Ativo</th>'
+        f'<th style="padding: 10px 8px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Tipo</th>'
+        f'<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Quantidade</th>'
+        f'<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Cotação Atual</th>'
+        f'<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Valor Atualizado</th>'
+        f'<th style="padding: 10px 8px; text-align: center; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Orientação</th>'
+        f'<th style="padding: 10px 10px; text-align: right; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Peso %</th>'
         '</tr>'
         '</thead>'
         f'<tbody>{"".join(rows_html)}</tbody>'
         '<tfoot>'
-        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
-        '<td colspan="2" style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.78rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
-        f'<td colspan="3" style="padding: 10px 10px; text-align: left; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap;">{ativos_lbl}</td>'
-        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.88rem; white-space: nowrap;">{tot_val_fmt}</td>'
-        '<td style="padding: 10px 8px;"></td>'
-        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap;">{tot_peso_fmt}</td>'
+        '<tr style="border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        f'<td colspan="2" style="padding: 10px 10px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.78rem; text-transform: uppercase; white-space: nowrap; {tf_sticky}">Total</td>'
+        f'<td colspan="3" style="padding: 10px 10px; text-align: left; font-size: 0.76rem; color: #9E9E9E; white-space: nowrap; {tf_sticky}">{ativos_lbl}</td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.88rem; white-space: nowrap; {tf_sticky}">{tot_val_fmt}</td>'
+        f'<td style="padding: 10px 8px; {tf_sticky}"></td>'
+        f'<td style="padding: 10px 10px; text-align: right; font-weight: 700; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap; {tf_sticky}">{tot_peso_fmt}</td>'
         '</tr>'
         '</tfoot>'
         '</table>'
@@ -142,10 +158,15 @@ def build_meus_ativos_table_html(unified_df: pd.DataFrame, hide_values: bool = F
     )
 
 
-def build_performance_ativos_table_html(perf_raw_df: pd.DataFrame, hide_values: bool = False) -> str:
+def build_performance_ativos_table_html(
+    perf_raw_df: pd.DataFrame,
+    hide_values: bool = False,
+    max_visible_rows: int = 10,
+) -> str:
     """
     Constrói a tabela HTML estilizada e clicável de 'Performance de Ativos' (com ícone ✏️ por linha),
-    sem scroll lateral, com badges de retorno percentual e rodapé consolidado.
+    sem scroll lateral, com scroll vertical (padrão 10 registros + cabeçalho e Total fixos),
+    badges de retorno percentual e rodapé consolidado.
     """
     rows_html = []
     tot_investido = 0.0
@@ -225,33 +246,44 @@ def build_performance_ativos_table_html(perf_raw_df: pd.DataFrame, hide_values: 
         t_yoc_fmt = f"{tot_yoc_pct:,.2f}%".replace(",", "X").replace(".", ",").replace("X", ".")
         t_ret_color = "#00CC96" if tot_retorno >= 0 else "#EF553B"
 
+    has_vscroll = bool(max_visible_rows and max_visible_rows > 0)
+    if has_vscroll:
+        max_h_px = 38 + (int(max_visible_rows) * 41) + 42
+        wrap_overflow = f"max-height: {max_h_px}px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;"
+        th_sticky = "position: sticky; top: 0; z-index: 2; background: #141922; box-shadow: inset 0 -1px 0 rgba(255,255,255,0.10);"
+        tf_sticky = "position: sticky; bottom: 0; z-index: 2; background: #101d2d; box-shadow: inset 0 1px 0 rgba(61, 157, 243, 0.30);"
+    else:
+        wrap_overflow = "overflow: hidden;"
+        th_sticky = "background: rgba(255,255,255,0.05);"
+        tf_sticky = "background: rgba(61, 157, 243, 0.10);"
+
     return (
-        '<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-bottom: 10px;">'
+        f'<div style="border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; {wrap_overflow} background: rgba(255,255,255,0.02); box-shadow: 0 4px 16px rgba(0,0,0,0.22); margin-bottom: 10px;">'
         '<table style="width: 100%; border-collapse: collapse; margin: 0;">'
         '<thead>'
-        '<tr style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.10);">'
-        '<th style="padding: 10px 6px; text-align: center; font-size: 0.72rem; color: #9E9E9E; width: 36px;">✏️</th>'
-        '<th style="padding: 10px 8px; text-align: center; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Ativo</th>'
-        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Investido</th>'
-        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Valor Atual</th>'
-        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Total Proventos</th>'
-        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Retorno Total</th>'
-        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Perc. Retorno</th>'
-        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Yield on Cost</th>'
-        '<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap;">Dividend Yield</th>'
+        '<tr style="border-bottom: 1px solid rgba(255,255,255,0.10);">'
+        f'<th style="padding: 10px 6px; text-align: center; font-size: 0.72rem; color: #9E9E9E; width: 36px; {th_sticky}">✏️</th>'
+        f'<th style="padding: 10px 8px; text-align: center; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Ativo</th>'
+        f'<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Valor Investido</th>'
+        f'<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Valor Atual</th>'
+        f'<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Total Proventos</th>'
+        f'<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Retorno Total</th>'
+        f'<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Perc. Retorno</th>'
+        f'<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Yield on Cost</th>'
+        f'<th style="padding: 10px 8px; text-align: right; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #9E9E9E; white-space: nowrap; {th_sticky}">Dividend Yield</th>'
         '</tr>'
         '</thead>'
         f'<tbody>{"".join(rows_html)}</tbody>'
         '<tfoot>'
-        '<tr style="background: rgba(61, 157, 243, 0.10); border-top: 1px solid rgba(61, 157, 243, 0.25);">'
-        '<td colspan="2" style="padding: 10px 8px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap;">Total</td>'
-        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap;">{t_inv_fmt}</td>'
-        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.82rem; white-space: nowrap;">{t_atu_fmt}</td>'
-        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.80rem; white-space: nowrap;">{t_prov_fmt}</td>'
-        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: {t_ret_color}; font-size: 0.82rem; white-space: nowrap;">{t_ret_fmt}</td>'
-        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: {t_ret_color}; font-size: 0.78rem; white-space: nowrap;">{t_ret_pct_fmt}</td>'
-        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #E6EDF3; font-size: 0.78rem; white-space: nowrap;">{t_yoc_fmt}</td>'
-        '<td style="padding: 10px 8px; text-align: right; color: #9E9E9E; font-size: 0.76rem;">—</td>'
+        '<tr style="border-top: 1px solid rgba(61, 157, 243, 0.25);">'
+        f'<td colspan="2" style="padding: 10px 8px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 0.76rem; text-transform: uppercase; white-space: nowrap; {tf_sticky}">Total</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #C9D1D9; font-size: 0.80rem; white-space: nowrap; {tf_sticky}">{t_inv_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.82rem; white-space: nowrap; {tf_sticky}">{t_atu_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #3d9df3; font-size: 0.80rem; white-space: nowrap; {tf_sticky}">{t_prov_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: {t_ret_color}; font-size: 0.82rem; white-space: nowrap; {tf_sticky}">{t_ret_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: {t_ret_color}; font-size: 0.78rem; white-space: nowrap; {tf_sticky}">{t_ret_pct_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; font-weight: 700; color: #E6EDF3; font-size: 0.78rem; white-space: nowrap; {tf_sticky}">{t_yoc_fmt}</td>'
+        f'<td style="padding: 10px 8px; text-align: right; color: #9E9E9E; font-size: 0.76rem; {tf_sticky}">—</td>'
         '</tr>'
         '</tfoot>'
         '</table>'
@@ -318,8 +350,8 @@ def build_radar_ativos_table_html(
 
     has_vscroll = bool(max_visible_rows and max_visible_rows > 0)
     if has_vscroll:
-        # ~38px cabeçalho + ~39px por linha visível + ~40px rodapé Total fixo
-        max_h_px = 38 + (int(max_visible_rows) * 39) + 40
+        # ~38px cabeçalho + ~40px por linha visível + ~42px rodapé Total fixo
+        max_h_px = 38 + (int(max_visible_rows) * 40) + 42
         wrap_overflow = f"max-height: {max_h_px}px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;"
         th_sticky = "position: sticky; top: 0; z-index: 2; background: #141922; box-shadow: inset 0 -1px 0 rgba(255,255,255,0.10);"
         tf_sticky = "position: sticky; bottom: 0; z-index: 2; background: #101d2d; box-shadow: inset 0 1px 0 rgba(61, 157, 243, 0.30);"
@@ -1581,11 +1613,11 @@ def render_visao_geral_view():
         if has_us_assets:
             col_radar1, col_radar2 = st.columns(2)
             with col_radar1:
-                show_radar_table("Ativos no Brasil", br_types, assets_df, user_targets, current_allocs_pct, winner_info=br_winner, priority_rank=br_rank, max_visible_rows=5)
+                show_radar_table("Ativos no Brasil", br_types, assets_df, user_targets, current_allocs_pct, winner_info=br_winner, priority_rank=br_rank, max_visible_rows=6)
             with col_radar2:
                 show_radar_table("Ativos nos Estados Unidos", us_types, assets_df, user_targets, current_allocs_pct, show_usd=True, winner_info=us_winner, priority_rank=us_rank)
         else:
-            show_radar_table("Ativos no Brasil", br_types, assets_df, user_targets, current_allocs_pct, winner_info=br_winner, priority_rank=br_rank, max_visible_rows=5)
+            show_radar_table("Ativos no Brasil", br_types, assets_df, user_targets, current_allocs_pct, winner_info=br_winner, priority_rank=br_rank, max_visible_rows=6)
     
     
         # Gráficos

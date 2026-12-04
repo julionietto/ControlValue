@@ -361,6 +361,10 @@ def test_build_geral_and_report_executivo_tables_html():
     ])
     html_meus = build_meus_ativos_table_html(unified_df, hide_values=False)
     assert "\n    " not in html_meus
+    assert "overflow-y: auto" in html_meus
+    assert "max-height: 490px" in html_meus
+    assert "position: sticky; top: 0;" in html_meus
+    assert "position: sticky; bottom: 0;" in html_meus
     assert 'data-row-id="1"' in html_meus and 'data-row-id="2"' in html_meus
     assert "cv-edit-btn" in html_meus
     assert "BBAS3" in html_meus and "AAPL" in html_meus
@@ -370,7 +374,7 @@ def test_build_geral_and_report_executivo_tables_html():
     assert "2 ativos" in html_meus
     assert "R$ 25.000,00" not in build_meus_ativos_table_html(unified_df, hide_values=True)
 
-    # 1b. Performance de Ativos (com clique na linha e rodapé consolidado)
+    # 1b. Performance de Ativos (com clique na linha, scroll 10 registros e rodapé consolidado)
     perf_df = pd.DataFrame([
         {
             "id": 1, "Ativo": "BBAS3.SA", "valor_investido": 10000.0, "valor_atual": 12000.0,
@@ -385,6 +389,10 @@ def test_build_geral_and_report_executivo_tables_html():
     ])
     html_perf = build_performance_ativos_table_html(perf_df, hide_values=False)
     assert "\n    " not in html_perf
+    assert "overflow-y: auto" in html_perf
+    assert "max-height: 490px" in html_perf
+    assert "position: sticky; top: 0;" in html_perf
+    assert "position: sticky; bottom: 0;" in html_perf
     assert 'data-row-id="1"' in html_perf and 'data-row-id="2"' in html_perf
     assert "cv-edit-btn" in html_perf
     assert "▲ +35,00%" in html_perf
@@ -393,15 +401,15 @@ def test_build_geral_and_report_executivo_tables_html():
     assert "R$ 1.500,00" in html_perf   # Total retorno / proventos
     assert "R$ 15.000,00" not in build_performance_ativos_table_html(perf_df, hide_values=True)
 
-    # 2. Radar Brasil (com scroll vertical de 5 registros + Total fixo) & EUA
+    # 2. Radar Brasil (com scroll vertical de 6 registros + Total fixo) & EUA
     radar_br = pd.DataFrame([
         {"ticker": "BBAS3.SA", "current_value": 10000.0, "Indicação de Compra": "Melhor Compra"},
         {"ticker": "PETR4.SA", "current_value": 20000.0, "Indicação de Compra": "Aguardar"},
     ])
-    html_r_br = build_radar_ativos_table_html(radar_br, show_usd=False, hide_values=False, max_visible_rows=5)
+    html_r_br = build_radar_ativos_table_html(radar_br, show_usd=False, hide_values=False, max_visible_rows=6)
     assert "\n    " not in html_r_br
     assert "overflow-y: auto" in html_r_br
-    assert "max-height: 273px" in html_r_br
+    assert "max-height: 320px" in html_r_br
     assert "position: sticky; top: 0;" in html_r_br
     assert "position: sticky; bottom: 0;" in html_r_br
     assert "★ Melhor Compra" in html_r_br
