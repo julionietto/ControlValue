@@ -25,6 +25,22 @@ DEFAULT_MAX_TRADE_AGE_DAYS = 10
 DEFAULT_ASSET_PAUSE_SECONDS = 2.0
 DEFAULT_B3_MAX_CANDIDATES_PER_GROUP = 10
 
+# Letras oficiais da B3 para séries de CALL por mês (Jan=A ... Dez=L)
+CALL_MONTH_LETTERS = {
+    1: "A",
+    2: "B",
+    3: "C",
+    4: "D",
+    5: "E",
+    6: "F",
+    7: "G",
+    8: "H",
+    9: "I",
+    10: "J",
+    11: "K",
+    12: "L",
+}
+
 # Letras oficiais da B3 para séries de PUT por mês (Jan=M ... Dez=X)
 PUT_MONTH_LETTERS = {
     1: "M",
@@ -97,6 +113,11 @@ def get_next_monthly_expirations(
             year += 1
 
     return expirations
+
+
+def get_call_month_letter(month: int) -> str:
+    """Retorna a letra da série B3 para opções de CALL do mês informado (1-12)."""
+    return CALL_MONTH_LETTERS[month]
 
 
 def get_put_month_letter(month: int) -> str:
@@ -253,6 +274,45 @@ def _bs_put_price(S: float, K: float, T: float, r: float, sigma: float) -> float
     return K * math.exp(-r * T) * _norm_cdf(-d2) - S * _norm_cdf(-d1)
 
 
+def _bs_call_price(S: float, K: float, T: float, r: float, sigma: float) -> float:
+    if T <= 0 or sigma <= 0 or S <= 0 or K <= 0:
+        return max(S - K, 0.0)
+    d1 = (math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * math.sqrt(T))
+    d2 = d1 - sigma * math.sqrt(T)
+    return S * _norm_cdf(d1) - K * math.exp(-r * T) * _norm_cdf(d2)
+
+
+def bs_call_delta_from_price(
+    S: float,
+    K: float,
+    T: float,
+    market_price: float,
+    r: float = DEFAULT_RISK_FREE_RATE,
+) -> tuple[Optional[float], Optional[float]]:
+    """
+    Fallback por inversão Black-Scholes para estimar Delta e Volatilidade Implícita
+    de uma CALL quando o campo Delta vem vazio ou após atualização intraday na B3.
+    """
+    if T <= 0 or S <= 0 or K <= 0 or market_price <= 0:
+        return None, None
+    intrinsic = max(S - K * math.exp(-r * T), 0.0)
+    if market_price <= intrinsic + 1e-6:
+        return None, None
+
+    lo, hi = 0.01, 4.0
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        if _bs_call_price(S, K, T, r, mid) > market_price:
+            hi = mid
+        else:
+            lo = mid
+
+    sigma = 0.5 * (lo + hi)
+    d1 = (math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * math.sqrt(T))
+    delta = _norm_cdf(d1)  # Positivo para CALL
+    return delta, sigma
+
+
 def bs_put_delta_from_price(
     S: float,
     K: float,
@@ -381,20 +441,26 @@ def fetch_options_multi_expiry(
     return [], last_status
 
 
-def parse_put_rows_for_asset(
+def parse_option_rows_for_asset(
     raw_rows: list,
     ticker: str,
     spot: float,
     expirations: list[date],
+    option_type: str = "PUT",
     reference_date: Optional[date] = None,
     max_trade_age_days: int = DEFAULT_MAX_TRADE_AGE_DAYS,
 ) -> list[dict]:
     """
-    Extrai e normaliza apenas as opções de PUT das linhas retornadas pelo opcoes.net.br,
+    Extrai e normaliza opções de PUT ou CALL das linhas retornadas pelo opcoes.net.br,
     associando cada contrato ao respectivo vencimento mensal pela letra da série B3.
     """
+    opt_type = str(option_type or "PUT").strip().upper()
+    if opt_type not in ("PUT", "CALL"):
+        raise ValueError(f"Tipo de opção inválido: {option_type}")
+
     clean_ticker = str(ticker).replace(".SA", "").strip().upper()
-    letter_to_expiry = {get_put_month_letter(exp.month): exp for exp in expirations}
+    letter_fn = get_call_month_letter if opt_type == "CALL" else get_put_month_letter
+    letter_to_expiry = {letter_fn(exp.month): exp for exp in expirations}
     ref = reference_date or get_sao_paulo_today()
     parsed: list[dict] = []
 
@@ -402,7 +468,7 @@ def parse_put_rows_for_asset(
         if not isinstance(row, list) or len(row) < 14:
             continue
         tipo = str(row[2]).strip().upper()
-        if tipo != "PUT":
+        if tipo != opt_type:
             continue
 
         opcao_code = str(row[0]).split("_")[0].strip().upper()
@@ -422,8 +488,14 @@ def parse_put_rows_for_asset(
         if strike is None or strike <= 0 or ultimo is None or ultimo <= 0:
             continue
 
+        if delta_site is not None:
+            norm_delta = abs(delta_site) if opt_type == "CALL" else -abs(delta_site)
+        else:
+            norm_delta = None
+
         parsed.append({
             "ativo": clean_ticker,
+            "tipo": opt_type,
             "spot": float(spot or 0.0),
             "expiry": exp_date.isoformat(),
             "opcao": opcao_code,
@@ -434,11 +506,57 @@ def parse_put_rows_for_asset(
             "volume": round(volume, 2),
             "data_ult": dt_fmt,
             "is_recent": is_recent,
-            "delta_site": -abs(delta_site) if delta_site is not None else None,
+            "delta_site": norm_delta,
             "iv_site": iv_site,
         })
 
     return parsed
+
+
+def parse_put_rows_for_asset(
+    raw_rows: list,
+    ticker: str,
+    spot: float,
+    expirations: list[date],
+    reference_date: Optional[date] = None,
+    max_trade_age_days: int = DEFAULT_MAX_TRADE_AGE_DAYS,
+) -> list[dict]:
+    """
+    Extrai e normaliza apenas as opções de PUT das linhas retornadas pelo opcoes.net.br,
+    associando cada contrato ao respectivo vencimento mensal pela letra da série B3.
+    """
+    return parse_option_rows_for_asset(
+        raw_rows=raw_rows,
+        ticker=ticker,
+        spot=spot,
+        expirations=expirations,
+        option_type="PUT",
+        reference_date=reference_date,
+        max_trade_age_days=max_trade_age_days,
+    )
+
+
+def parse_call_rows_for_asset(
+    raw_rows: list,
+    ticker: str,
+    spot: float,
+    expirations: list[date],
+    reference_date: Optional[date] = None,
+    max_trade_age_days: int = DEFAULT_MAX_TRADE_AGE_DAYS,
+) -> list[dict]:
+    """
+    Extrai e normaliza apenas as opções de CALL das linhas retornadas pelo opcoes.net.br,
+    associando cada contrato ao respectivo vencimento mensal pela letra da série B3.
+    """
+    return parse_option_rows_for_asset(
+        raw_rows=raw_rows,
+        ticker=ticker,
+        spot=spot,
+        expirations=expirations,
+        option_type="CALL",
+        reference_date=reference_date,
+        max_trade_age_days=max_trade_age_days,
+    )
 
 
 def fetch_b3_instrument_quote(
@@ -539,22 +657,27 @@ def fetch_b3_quotes_batch(
 
 
 def _select_b3_enrichment_candidates(
-    raw_puts: list[dict],
+    raw_options: list[dict],
     max_candidates_per_group: int = DEFAULT_B3_MAX_CANDIDATES_PER_GROUP,
+    default_option_type: str = "PUT",
 ) -> list[str]:
     """
-    Seleciona para cada (ativo, vencimento) os contratos PUT OTM mais relevantes
+    Seleciona para cada (ativo, vencimento, tipo) os contratos OTM (PUT ou CALL) mais relevantes
     próximos da faixa de Delta operacional (|Delta| entre 0,02 e 0,35) para enriquecimento
     intraday na B3, evitando consultas desnecessárias em strikes muito profundos/distantes.
     """
-    grouped: dict[tuple[str, str], list[dict]] = {}
-    for item in raw_puts:
+    grouped: dict[tuple[str, str, str], list[tuple]] = {}
+    for item in raw_options:
         spot = float(item.get("spot") or 0.0)
         strike = float(item.get("strike") or 0.0)
+        item_tipo = str(item.get("tipo") or default_option_type).strip().upper()
         if strike <= 0:
             continue
-        if spot > 0 and strike >= spot:
-            continue
+        if spot > 0:
+            if item_tipo == "CALL" and strike <= spot:
+                continue
+            if item_tipo != "CALL" and strike >= spot:
+                continue
 
         delta_site = item.get("delta_site")
         if delta_site is not None:
@@ -563,7 +686,7 @@ def _select_b3_enrichment_candidates(
                 continue
             score = abs(abs_d - 0.15)
         elif spot > 0:
-            otm_pct = (spot - strike) / spot
+            otm_pct = ((strike - spot) / spot) if item_tipo == "CALL" else ((spot - strike) / spot)
             if not (0.015 <= otm_pct <= 0.25):
                 continue
             score = abs(otm_pct - 0.09)
@@ -572,7 +695,7 @@ def _select_b3_enrichment_candidates(
 
         rec_priority = 0 if item.get("is_recent") else 1
         neg = int(item.get("negocios") or 0)
-        key = (str(item.get("ativo", "")), str(item.get("expiry", "")))
+        key = (str(item.get("ativo", "")), str(item.get("expiry", "")), item_tipo)
         grouped.setdefault(key, []).append((rec_priority, score, -neg, item["opcao"]))
 
     selected_codes: list[str] = []
@@ -588,15 +711,16 @@ def _select_b3_enrichment_candidates(
     return selected_codes
 
 
-def enrich_puts_with_b3_intraday(
-    raw_puts: list[dict],
+def enrich_options_with_b3_intraday(
+    raw_options: list[dict],
     spots: dict[str, float],
     reference_date: Optional[date] = None,
     max_candidates_per_group: int = DEFAULT_B3_MAX_CANDIDATES_PER_GROUP,
     quote_fetcher: Optional[Callable[[list[str]], dict[str, dict]]] = None,
+    default_option_type: str = "PUT",
 ) -> tuple[list[dict], dict[str, float], int]:
     """
-    Enriquece os dados de PUTs (vindos do opcoes.net.br) com cotações intraday oficiais
+    Enriquece opções (PUTs e/ou CALLs vindas do opcoes.net.br) com cotações intraday oficiais
     da B3 (atraso ~15 min), atualizando também o spot das ações e recalculando o Delta
     intraday via Black-Scholes com base no spot e prêmio do pregão atual.
     """
@@ -604,7 +728,7 @@ def enrich_puts_with_b3_intraday(
     fetcher = quote_fetcher or fetch_b3_quotes_batch
 
     updated_spots = {k: float(v) for k, v in (spots or {}).items()}
-    stock_tickers = sorted({str(p.get("ativo", "")).upper() for p in raw_puts if p.get("ativo")} | set(updated_spots.keys()))
+    stock_tickers = sorted({str(p.get("ativo", "")).upper() for p in raw_options if p.get("ativo")} | set(updated_spots.keys()))
 
     # 1. Atualiza o spot intraday das ações pela B3 (mantém fallback se sem negócio hoje)
     b3_stock_quotes = fetcher(stock_tickers) if stock_tickers else {}
@@ -612,21 +736,24 @@ def enrich_puts_with_b3_intraday(
         if q and q.get("cur_prc", 0) > 0:
             updated_spots[tk] = round(float(q["cur_prc"]), 2)
 
-    for item in raw_puts:
+    for item in raw_options:
         tk = str(item.get("ativo", "")).upper()
         if tk in updated_spots and updated_spots[tk] > 0:
             item["spot"] = updated_spots[tk]
 
     # 2. Seleciona strikes candidatos e consulta preços intraday na B3 em lote paralelo
     candidate_codes = _select_b3_enrichment_candidates(
-        raw_puts, max_candidates_per_group=max_candidates_per_group
+        raw_options,
+        max_candidates_per_group=max_candidates_per_group,
+        default_option_type=default_option_type,
     )
     b3_opt_quotes = fetcher(candidate_codes) if candidate_codes else {}
 
     # 3. Aplica cotação B3 do dia e recalcula Delta intraday
     b3_updated_count = 0
-    for item in raw_puts:
+    for item in raw_options:
         code = str(item.get("opcao", "")).upper()
+        item_tipo = str(item.get("tipo") or default_option_type).strip().upper()
         b3_q = b3_opt_quotes.get(code)
         if b3_q and b3_q.get("cur_prc", 0) > 0:
             cur_prc = round(float(b3_q["cur_prc"]), 2)
@@ -644,7 +771,10 @@ def enrich_puts_with_b3_intraday(
             try:
                 exp_dt = datetime.strptime(str(item.get("expiry", "")), "%Y-%m-%d").date()
                 T = max((exp_dt - ref).days, 1) / 365.0
-                bs_d, _ = bs_put_delta_from_price(spot_val, strike_val, T, cur_prc)
+                if item_tipo == "CALL":
+                    bs_d, _ = bs_call_delta_from_price(spot_val, strike_val, T, cur_prc)
+                else:
+                    bs_d, _ = bs_put_delta_from_price(spot_val, strike_val, T, cur_prc)
             except Exception:
                 bs_d = None
             item["delta_intraday"] = round(bs_d, 4) if bs_d is not None else None
@@ -653,10 +783,28 @@ def enrich_puts_with_b3_intraday(
             item.setdefault("quote_source", "Fechamento")
             item.setdefault("delta_intraday", None)
 
-    return raw_puts, updated_spots, b3_updated_count
+    return raw_options, updated_spots, b3_updated_count
 
 
-def scan_portfolio_puts(
+def enrich_puts_with_b3_intraday(
+    raw_puts: list[dict],
+    spots: dict[str, float],
+    reference_date: Optional[date] = None,
+    max_candidates_per_group: int = DEFAULT_B3_MAX_CANDIDATES_PER_GROUP,
+    quote_fetcher: Optional[Callable[[list[str]], dict[str, dict]]] = None,
+) -> tuple[list[dict], dict[str, float], int]:
+    """Alias retrocompatível para enriquecimento intraday de PUTs na B3."""
+    return enrich_options_with_b3_intraday(
+        raw_options=raw_puts,
+        spots=spots,
+        reference_date=reference_date,
+        max_candidates_per_group=max_candidates_per_group,
+        quote_fetcher=quote_fetcher,
+        default_option_type="PUT",
+    )
+
+
+def scan_portfolio_options(
     tickers: list[str],
     spots: dict[str, float],
     expirations: Optional[list[date]] = None,
@@ -665,8 +813,8 @@ def scan_portfolio_puts(
     enrich_b3_intraday: bool = True,
 ) -> dict:
     """
-    Autentica no opcoes.net.br para obter a grade de PUTs dos ativos informados
-    (um por vez com pausa configurável) e, por padrão, enriquece as cotações e o spot
+    Autentica no opcoes.net.br para obter a grade completa de PUTs e CALLs dos ativos
+    informados (uma requisição por ativo) e, por padrão, enriquece as cotações e o spot
     com preços intraday oficiais da B3 (atraso ~15 min).
     """
     ref_date = get_sao_paulo_today()
@@ -675,6 +823,7 @@ def scan_portfolio_puts(
 
     sess, logged_in, auth_msg = create_authenticated_session()
     all_puts: list[dict] = []
+    all_calls: list[dict] = []
     errors: list[str] = []
 
     total = len(clean_tickers)
@@ -692,27 +841,38 @@ def scan_portfolio_puts(
         if status_code != 200:
             errors.append(f"{tk}: HTTP {status_code}")
         else:
-            parsed = parse_put_rows_for_asset(
+            parsed_puts = parse_put_rows_for_asset(
                 raw_rows=raw_rows,
                 ticker=tk,
                 spot=spot_val,
                 expirations=exps,
                 reference_date=ref_date,
             )
-            all_puts.extend(parsed)
+            parsed_calls = parse_call_rows_for_asset(
+                raw_rows=raw_rows,
+                ticker=tk,
+                spot=spot_val,
+                expirations=exps,
+                reference_date=ref_date,
+            )
+            all_puts.extend(parsed_puts)
+            all_calls.extend(parsed_calls)
 
         if idx < total - 1 and pause_seconds > 0:
             time.sleep(pause_seconds)
 
     b3_updated_count = 0
-    if enrich_b3_intraday and all_puts:
+    if enrich_b3_intraday and (all_puts or all_calls):
         if progress_callback:
             progress_callback(total, total + 1, "B3 Intraday (~15 min)")
-        all_puts, clean_spots, b3_updated_count = enrich_puts_with_b3_intraday(
-            raw_puts=all_puts,
+        combined = all_puts + all_calls
+        combined, clean_spots, b3_updated_count = enrich_options_with_b3_intraday(
+            raw_options=combined,
             spots=clean_spots,
             reference_date=ref_date,
         )
+        all_puts = [item for item in combined if item.get("tipo") == "PUT"]
+        all_calls = [item for item in combined if item.get("tipo") == "CALL"]
 
     if progress_callback:
         progress_callback(total, total, "Concluído")
@@ -727,8 +887,28 @@ def scan_portfolio_puts(
         "tickers": clean_tickers,
         "spots": clean_spots,
         "raw_puts": all_puts,
+        "raw_calls": all_calls,
         "errors": errors,
     }
+
+
+def scan_portfolio_puts(
+    tickers: list[str],
+    spots: dict[str, float],
+    expirations: Optional[list[date]] = None,
+    pause_seconds: float = DEFAULT_ASSET_PAUSE_SECONDS,
+    progress_callback: Optional[Callable[[int, int, str], None]] = None,
+    enrich_b3_intraday: bool = True,
+) -> dict:
+    """Alias retrocompatível que executa o scanner completo de PUTs e CALLs."""
+    return scan_portfolio_options(
+        tickers=tickers,
+        spots=spots,
+        expirations=expirations,
+        pause_seconds=pause_seconds,
+        progress_callback=progress_callback,
+        enrich_b3_intraday=enrich_b3_intraday,
+    )
 
 
 def select_best_puts(
@@ -829,6 +1009,140 @@ def select_best_puts(
 
     for (_ativo, exp_iso), candidates in grouped.items():
         # Escolhe a única opção mais próxima do limite de |Delta| <= max_abs_delta
+        candidates.sort(key=lambda c: (c["abs_delta"], c["premio"], c["negocios"]), reverse=True)
+        results_by_expiry[exp_iso].append(candidates[0])
+
+    # Ordena cada vencimento do maior para o menor Prêmio Estimado
+    for exp_iso in results_by_expiry:
+        results_by_expiry[exp_iso].sort(key=lambda r: (r["premio"], r["negocios"]), reverse=True)
+
+    return results_by_expiry
+
+
+def select_best_calls(
+    raw_calls: list[dict],
+    expirations: list[str],
+    portfolio_quantities: dict[str, float],
+    portfolio_avg_prices: Optional[dict[str, float]] = None,
+    require_strike_gte_avg_price: bool = True,
+    max_abs_delta: float = 0.15,
+    min_negocios: int = 1,
+    only_recent: bool = True,
+    reference_date: Optional[date] = None,
+) -> dict[str, list[dict]]:
+    """
+    A partir do snapshot bruto de CALLs, seleciona para cada (ativo, vencimento) apenas a
+    opção OTM (strike > spot) mais próxima de Delta <= max_abs_delta, respeitando:
+      - quantidade em posição do ativo na carteira em lotes múltiplos de 100 arredondados para baixo
+        (ex.: 1.043 ações -> 1.000 opções);
+      - proteção opcional de Preço Médio (strike >= preço médio da carteira);
+      - cálculo de prêmio estimado e retorno (%) sobre o valor da posição em garantia.
+    """
+    ref = reference_date or get_sao_paulo_today()
+    norm_qtys = {
+        str(k).replace(".SA", "").strip().upper(): float(v or 0.0)
+        for k, v in (portfolio_quantities or {}).items()
+    }
+    norm_avgs = {
+        str(k).replace(".SA", "").strip().upper(): float(v or 0.0)
+        for k, v in (portfolio_avg_prices or {}).items()
+    }
+    grouped: dict[tuple[str, str], list[dict]] = {}
+
+    for item in raw_calls:
+        exp_iso = str(item.get("expiry", ""))
+        if exp_iso not in expirations:
+            continue
+
+        ativo = str(item.get("ativo", "")).replace(".SA", "").strip().upper()
+        spot = float(item.get("spot") or 0.0)
+        strike = float(item.get("strike") or 0.0)
+        ultimo = float(item.get("ultimo") or 0.0)
+        negocios = int(item.get("negocios") or 0)
+
+        if strike <= 0 or ultimo <= 0:
+            continue
+        # CALL OTM: strike estritamente acima do spot
+        if spot > 0 and strike <= spot:
+            continue
+        if only_recent and not item.get("is_recent", False):
+            continue
+        if negocios < min_negocios:
+            continue
+
+        # Quantidade sempre baseada na posição em carteira, múltiplo de 100 arredondado para baixo
+        raw_qty = norm_qtys.get(ativo, 0.0)
+        qtd = (int(raw_qty) // 100) * 100
+        if qtd <= 0:
+            continue
+
+        # Proteção opcional de Preço Médio
+        avg_price = norm_avgs.get(ativo, 0.0)
+        if require_strike_gte_avg_price and avg_price > 0 and strike < avg_price:
+            continue
+
+        quote_source = item.get("quote_source", "Fechamento")
+        delta_intraday = item.get("delta_intraday")
+        delta_site = item.get("delta_site")
+
+        if quote_source == "B3 Intraday" and delta_intraday is not None:
+            delta_val = delta_intraday
+            delta_source = "B3 Intraday"
+        elif delta_site is not None:
+            delta_val = delta_site
+            delta_source = "opcoes.net"
+        else:
+            try:
+                exp_dt = datetime.strptime(exp_iso, "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            T = max((exp_dt - ref).days, 1) / 365.0
+            bs_delta, _ = bs_call_delta_from_price(spot, strike, T, ultimo)
+            if bs_delta is None:
+                continue
+            delta_val = bs_delta
+            delta_source = "BS*"
+
+        abs_delta = abs(float(delta_val))
+        if not (0.005 <= abs_delta <= max_abs_delta):
+            continue
+
+        valor_posicao = round(qtd * spot, 2) if spot > 0 else round(qtd * strike, 2)
+        premio = round(qtd * ultimo, 2)
+        retorno_pct = round((premio / valor_posicao) * 100.0, 2) if valor_posicao > 0 else 0.0
+        dist_pct = round(((strike / spot) - 1.0) * 100.0, 2) if spot > 0 else 0.0
+
+        candidate = {
+            "ativo": ativo,
+            "tipo": "CALL",
+            "spot": round(spot, 2),
+            "avg_price": round(avg_price, 2),
+            "expiry": exp_iso,
+            "opcao": item["opcao"],
+            "mod": item.get("mod", ""),
+            "strike": round(strike, 2),
+            "dist_pct": dist_pct,
+            "ultimo": round(ultimo, 2),
+            "delta": round(abs_delta, 4),
+            "abs_delta": abs_delta,
+            "delta_source": delta_source,
+            "quote_source": quote_source,
+            "prc_flcn": item.get("prc_flcn"),
+            "qtd": qtd,
+            "qtd_carteira": int(raw_qty),
+            "capital_alocado": valor_posicao,
+            "valor_posicao": valor_posicao,
+            "premio": premio,
+            "retorno_pct": retorno_pct,
+            "negocios": negocios,
+            "data_ult": item.get("data_ult", ""),
+        }
+        grouped.setdefault((ativo, exp_iso), []).append(candidate)
+
+    results_by_expiry: dict[str, list[dict]] = {exp_iso: [] for exp_iso in expirations}
+
+    for (_ativo, exp_iso), candidates in grouped.items():
+        # Escolhe a única opção mais próxima do limite de Delta <= max_abs_delta
         candidates.sort(key=lambda c: (c["abs_delta"], c["premio"], c["negocios"]), reverse=True)
         results_by_expiry[exp_iso].append(candidates[0])
 
