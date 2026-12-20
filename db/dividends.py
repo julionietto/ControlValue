@@ -307,15 +307,24 @@ def upsert_provento_provisionado(ticker, tipo, data_com, data_pagamento, valor, 
             c.commit()
 
 
+def get_max_sync_proventos_year(now: datetime) -> int:
+    """
+    Retorna o ano máximo permitido para criação/sincronização automática na tabela proventos:
+    - De janeiro a novembro: apenas até o ano corrente (now.year).
+    - Em dezembro: no máximo até o ano posterior ao corrente (now.year + 1),
+      impedindo a criação automática de registros 2 ou mais anos à frente.
+    """
+    return now.year + 1 if now.month == 12 else now.year
+
+
 def sync_proventos_from_provisionados(user_id):
     """
     Sincroniza a tabela proventos com os valores proventos_provisionados calculados,
-    respeitando a regra do mês de Dezembro para pagamentos do ano seguinte.
+    respeitando a regra do mês de Dezembro e limitando ao máximo ao ano posterior ao corrente.
     """
     sp_tz = ZoneInfo("America/Sao_Paulo")
     now = datetime.now(sp_tz)
-    current_year = now.year
-    current_month = now.month
+    max_allowed_year = get_max_sync_proventos_year(now)
     
     with get_db_connection() as conn:
         # Busca todos os proventos provisionados calculando a quantidade elegível
@@ -357,9 +366,11 @@ def sync_proventos_from_provisionados(user_id):
             mes_num = int(row['mes_pag_num'])
             total_valor = float(row['total_receber'])
                 
-            # Regra de negócio: Para proventos provisionados para o ano seguinte, 
-            # os valores somente serão atualizados depois do dia 01 de Dezembro do ano corrente.
-            if ano > current_year and current_month < 12:
+            # Regra de negócio:
+            # - Antes de 1º de dezembro: sincroniza apenas até o ano corrente (now.year).
+            # - A partir de 1º de dezembro: sincroniza no máximo até o ano posterior (now.year + 1),
+            #   nunca criando registros para 2 ou mais anos à frente (ex.: 2028 em dez/2026).
+            if ano > max_allowed_year:
                 continue
 
             # Regra de negócio: Se o valor calculado for 0 (provavelmente por falta de histórico/ativo excluído),
@@ -383,3 +394,4 @@ def sync_proventos_from_provisionados(user_id):
         cursor.execute("DELETE FROM proventos_provisionados WHERE user_id = %s AND data_pagamento < %s", (user_id, hoje_sp))
         
         conn.commit()
+        clear_db_cache()

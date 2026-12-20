@@ -178,6 +178,22 @@ def run_sync():
                 data_com = row['Data Com']
                 data_pagamento = row['Data Pagamento']
                 valor = float(row['Valor'])
+
+                # Limita proventos provisionados no máximo ao ano posterior ao corrente (não grava 2+ anos à frente)
+                d_pag_year = None
+                if isinstance(data_pagamento, str):
+                    try:
+                        if '/' in data_pagamento:
+                            d_pag_year = datetime.strptime(data_pagamento, '%d/%m/%Y').year
+                        else:
+                            d_pag_year = datetime.strptime(data_pagamento[:10], '%Y-%m-%d').year
+                    except Exception:
+                        d_pag_year = None
+                elif hasattr(data_pagamento, 'year'):
+                    d_pag_year = data_pagamento.year
+
+                if d_pag_year is not None and d_pag_year > now.year + 1:
+                    continue
                 
                 # Aplica o desconto de IR na fonte conforme a data com (Regra 2026)
                 if 'juros' in str(tipo).lower() or 'jscp' in str(tipo).lower():

@@ -204,3 +204,84 @@ with patch('db.get_last_sync_log', return_value=None), \\
     assert "💾 Salvar" in button_labels
     assert "🗑️ Excluir" in button_labels
     assert "Cancelar" in button_labels
+
+
+def test_get_max_sync_proventos_year():
+    from db.dividends import get_max_sync_proventos_year
+
+    sp = ZoneInfo("America/Sao_Paulo")
+    assert get_max_sync_proventos_year(datetime(2026, 1, 15, 10, 0, tzinfo=sp)) == 2026
+    assert get_max_sync_proventos_year(datetime(2026, 11, 30, 23, 59, tzinfo=sp)) == 2026
+    assert get_max_sync_proventos_year(datetime(2026, 12, 1, 0, 1, tzinfo=sp)) == 2027
+    assert get_max_sync_proventos_year(datetime(2026, 12, 20, 19, 30, tzinfo=sp)) == 2027
+    assert get_max_sync_proventos_year(datetime(2027, 1, 1, 0, 1, tzinfo=sp)) == 2027
+
+
+def test_sync_proventos_from_provisionados_blocks_two_years_ahead_in_december():
+    import pandas as pd
+    from db.dividends import sync_proventos_from_provisionados
+
+    fake_now = datetime(2026, 12, 20, 19, 30, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    prov_df = pd.DataFrame([
+        {"ticker": "BBDC4.SA", "data_pagamento": "2026-12-28", "valor": 0.10, "quantidade_elegivel": 1000.0},
+        {"ticker": "BBDC4.SA", "data_pagamento": "2027-01-04", "valor": 0.10, "quantidade_elegivel": 1000.0},
+        {"ticker": "BBDC4.SA", "data_pagamento": "2028-01-03", "valor": 0.10, "quantidade_elegivel": 1000.0},
+    ])
+
+    mock_cursor = MagicMock()
+    mock_cursor.fetchone.return_value = None  # Força INSERT para os anos permitidos
+    mock_connection = MagicMock()
+    mock_connection.__enter__.return_value = mock_connection
+    mock_connection.cursor.return_value = mock_cursor
+
+    with patch("db.dividends.datetime") as mock_dt, \
+         patch("db.dividends.get_db_connection", return_value=mock_connection), \
+         patch("db.dividends._query_to_df", return_value=prov_df), \
+         patch("db.dividends.clear_db_cache") as mock_clear:
+        mock_dt.now.return_value = fake_now
+
+        sync_proventos_from_provisionados(user_id=1)
+
+        insert_calls = [
+            c for c in mock_cursor.execute.call_args_list
+            if "INSERT INTO proventos" in c[0][0]
+        ]
+        inserted_years = sorted([c[0][1][0] for c in insert_calls])
+        assert inserted_years == [2026, 2027]
+        assert 2028 not in inserted_years
+        mock_connection.commit.assert_called_once()
+        mock_clear.assert_called_once()
+
+
+def test_sync_proventos_from_provisionados_blocks_next_year_before_december():
+    import pandas as pd
+    from db.dividends import sync_proventos_from_provisionados
+
+    fake_now = datetime(2026, 11, 20, 19, 30, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    prov_df = pd.DataFrame([
+        {"ticker": "BBDC4.SA", "data_pagamento": "2026-12-01", "valor": 0.10, "quantidade_elegivel": 1000.0},
+        {"ticker": "BBDC4.SA", "data_pagamento": "2027-01-04", "valor": 0.10, "quantidade_elegivel": 1000.0},
+        {"ticker": "BBDC4.SA", "data_pagamento": "2028-01-03", "valor": 0.10, "quantidade_elegivel": 1000.0},
+    ])
+
+    mock_cursor = MagicMock()
+    mock_cursor.fetchone.return_value = None
+    mock_connection = MagicMock()
+    mock_connection.__enter__.return_value = mock_connection
+    mock_connection.cursor.return_value = mock_cursor
+
+    with patch("db.dividends.datetime") as mock_dt, \
+         patch("db.dividends.get_db_connection", return_value=mock_connection), \
+         patch("db.dividends._query_to_df", return_value=prov_df), \
+         patch("db.dividends.clear_db_cache"):
+        mock_dt.now.return_value = fake_now
+
+        sync_proventos_from_provisionados(user_id=1)
+
+        insert_calls = [
+            c for c in mock_cursor.execute.call_args_list
+            if "INSERT INTO proventos" in c[0][0]
+        ]
+        inserted_years = sorted([c[0][1][0] for c in insert_calls])
+        assert inserted_years == [2026]
+
