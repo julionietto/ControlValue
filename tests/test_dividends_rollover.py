@@ -285,3 +285,50 @@ def test_sync_proventos_from_provisionados_blocks_next_year_before_december():
         inserted_years = sorted([c[0][1][0] for c in insert_calls])
         assert inserted_years == [2026]
 
+
+def test_proventos_historico_add_ativo_dialog_has_cancel_button():
+    from streamlit.testing.v1 import AppTest
+
+    code = """
+import streamlit as st
+import pandas as pd
+from unittest.mock import patch
+from views.proventos_historico import render_proventos_historico_view
+
+curr_year = pd.Timestamp.now().year
+st.session_state.setdefault('user_id', 1)
+st.session_state.setdefault('refresh_id', 0)
+st.session_state.setdefault('username', 'julio')
+st.session_state.setdefault('authenticated', True)
+
+df_prov = pd.DataFrame([
+    {'id': 1, 'ano': curr_year, 'mes': 1, 'ticker': 'BBAS3.SA', 'valor': 100.0, 'user_id': 1},
+])
+df_assets = pd.DataFrame([
+    {'id': 1, 'ticker': 'BBAS3.SA', 'asset_type': 'Ações', 'quantity': 100},
+])
+
+with patch('db.get_last_sync_log', return_value=None), \\
+     patch('db.get_proventos', return_value=df_prov), \\
+     patch('db.get_all_assets', return_value=df_assets):
+    render_proventos_historico_view()
+"""
+    at = AppTest.from_string(code, default_timeout=30)
+    at.run()
+    assert len(at.exception) == 0
+
+    add_btn = [b for b in at.button if b.label == "➕ Adicionar Ativo"][0]
+    add_btn.click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["editing_provento"]["ticker"] == "__NOVO__"
+
+    dialog_labels = [b.label for b in at.button]
+    assert "✅ Adicionar" in dialog_labels
+    assert "Cancelar" in dialog_labels
+
+    cancel_btn = [b for b in at.button if b.label == "Cancelar"][0]
+    cancel_btn.click().run()
+    assert len(at.exception) == 0
+    assert "editing_provento" not in at.session_state
+
+

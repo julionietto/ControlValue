@@ -432,12 +432,20 @@ def render_proventos_historico_view():
     def dialog_adicionar_ativo(ano):
         st.markdown(f"**Ano:** `{ano}`")
         ticker_novo = st.text_input("Código do Ativo").upper().strip()
-        if st.button("✅ Adicionar", type="primary", use_container_width=True):
-            if ticker_novo:
-                if len(ticker_novo) >= 4 and "." not in ticker_novo and ticker_novo not in ['BTC', 'ETH', 'SOL', 'USDT', 'USDC']:
-                    ticker_novo += ".SA"
-                for m in meses_nums: db.save_provento(ano, m, ticker_novo, 0.0, st.session_state.user_id)
-                st.session_state.refresh_id += 1
+        c_add, c_cancel = st.columns(2)
+        with c_add:
+            if st.button("✅ Adicionar", type="primary", use_container_width=True):
+                if ticker_novo:
+                    if len(ticker_novo) >= 4 and "." not in ticker_novo and ticker_novo not in ['BTC', 'ETH', 'SOL', 'USDT', 'USDC']:
+                        ticker_novo += ".SA"
+                    for m in meses_nums: db.save_provento(ano, m, ticker_novo, 0.0, st.session_state.user_id)
+                    st.session_state.refresh_id += 1
+                    if 'editing_provento' in st.session_state: del st.session_state['editing_provento']
+                    st.rerun()
+                else:
+                    st.warning("Informe o código do ativo.")
+        with c_cancel:
+            if st.button("Cancelar", use_container_width=True):
                 if 'editing_provento' in st.session_state: del st.session_state['editing_provento']
                 st.rerun()
 
